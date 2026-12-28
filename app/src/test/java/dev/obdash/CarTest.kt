@@ -57,18 +57,22 @@ class CarTest {
         fun level(n: Int) { car.updateHandshakeInfo(androidx.car.app.HandshakeInfo("test", n)) }
         level(8); val screen = dev.obdash.car.TileScreen(car); val ctl = ScreenController(screen)
         core.setDemo(true); ctl.moveToState(Lifecycle.State.RESUMED)
-        fun grid() = screen.onGetTemplate() as? androidx.car.app.model.GridTemplate
-        fun items() = grid()?.singleList?.items.orEmpty().map { it as androidx.car.app.model.GridItem }
+        fun items() = when (val t = screen.onGetTemplate()) {
+            is androidx.car.app.model.SectionedItemTemplate -> (t.sections[0] as androidx.car.app.model.GridSection).itemsDelegate.let { d -> (0 until d.size).map { i -> var g: androidx.car.app.model.GridItem? = null
+                d.requestItemRange(i, i, object : androidx.car.app.OnDoneCallback { override fun onSuccess(b: androidx.car.app.serialization.Bundleable?) { @Suppress("UNCHECKED_CAST") g = (b!!.get() as List<androidx.car.app.model.GridItem>)[0] } }); g!! } }
+            is androidx.car.app.model.GridTemplate -> t.singleList?.items.orEmpty().map { it as androidx.car.app.model.GridItem }
+            else -> emptyList() }
+        fun head() = (screen.onGetTemplate() as androidx.car.app.model.SectionedItemTemplate).header!!
         pump { core.engine.live.series("010D")?.lastValue() != null && core.engine.live.series("0105")?.lastValue() != null && items().isNotEmpty() }
-        assertTrue("the car's limit is kept", items().size in 1..6); assertTrue(items().all { it.image != null && it.title == null })
+        assertTrue(items().isNotEmpty()); assertTrue(items().all { it.image != null && it.title == null })
         Thread.sleep(1500); File("build/car").mkdirs()
         items().forEachIndexed { i, t -> val b = (t.image!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap
             FileOutputStream("build/car/tile-$i.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        assertEquals("large tiles where the car has them", androidx.car.app.model.GridTemplate.ITEM_SIZE_LARGE, grid()!!.itemSize)
+        assertEquals("large tiles where the car has them", androidx.car.app.model.GridSection.ITEM_SIZE_EXTRA_LARGE, ((screen.onGetTemplate() as androidx.car.app.model.SectionedItemTemplate).sections[0] as androidx.car.app.model.GridSection).itemSize)
         level(1); assertTrue("an older car", items().all { !it.title.toString().isBlank() }); level(8)
-        val first = grid()!!.title.toString()
-        fun next() = grid()!!.actionStrip!!.actions[1].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {})
-        next(); pump { grid()?.title.toString() != first }; assertNotEquals(first, grid()!!.title.toString())
+        val first = head().title.toString()
+        fun next() = head().endHeaderActions[1].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {})
+        next(); pump { head().title.toString() != first }; assertNotEquals(first, head().title.toString())
         ctl.moveToState(Lifecycle.State.DESTROYED); core.setDemo(false)
     }
 
@@ -76,6 +80,16 @@ class CarTest {
         val c = dev.obdash.data.Presets.HIDDEN; fun w(k: dev.obdash.data.Kind, vararg s: String) = dev.obdash.data.Widget(1, k, s.toList(), c, c)
         val t = dev.obdash.car.tiles(listOf(w(dev.obdash.data.Kind.TABLE, "0106", "0108"), w(dev.obdash.data.Kind.GAUGE, "010D", "010C"), w(dev.obdash.data.Kind.CHART, "010C", "0106")))
         assertEquals(listOf("010D", "010C", "0106", "0108"), t.map { it.sensors.single() })
+    }
+
+    @Test fun aWholePageFitsWithoutScrolling() {
+        assertEquals("split screen", 6 to 230, dev.obdash.car.room(770, 700)); assertEquals("a small radio", 4 to 176, dev.obdash.car.room(800, 400))
+        assertEquals("full screen", 8 to 212, dev.obdash.car.room(944, 576)); assertEquals("a large screen", 12 to 276, dev.obdash.car.room(1200, 1060))
+        val k = dev.obdash.data.Kind.GAUGE; fun g(n: Int, w: Int = 4) = dev.obdash.data.Cell(0, 0, w, 4).let { dev.obdash.data.Widget(n.toLong(), k, listOf("s$n"), it, it) }
+        for (room in listOf(3, 6, 10)) for (n in 1..4 * room) { val t = dev.obdash.car.arrange((1..n).map { g(it) }, room)
+            assertTrue("$n in $room", t.size <= room && t.all { it.size in 1..4 }); assertEquals((1..n).map { "s$it" }.toSet(), t.flatten().flatMap { it.sensors }.toSet()) }
+        assertEquals("the largest keeps its own tile", listOf("s7"), dev.obdash.car.arrange((1..6).map { g(it) } + g(7, 12), 3).first { it.size == 1 && it[0].id == 7L }[0].sensors)
+        val c = g(9).copy(kind = dev.obdash.data.Kind.CHART, sensors = listOf("s1", "s2")); assertEquals("a chart only where there is room", listOf(3, 2), listOf(3, 2).map { dev.obdash.car.arrange(listOf(g(1), c), it).size })
     }
 
     @Test fun theDialsFillTheScreen() {
