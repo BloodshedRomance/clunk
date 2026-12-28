@@ -81,6 +81,6 @@ object Export {
             for ((bank, l) in h.catalyst) l.forEach { appendLine("  Bank $bank: ${if (it.passed) "passed" else "FAILED"}, raw ${it.value} (allowed ${it.min} to ${it.max})") } }
         appendLine(); appendLine("Freeze frame")
         if (c.freezeFrames.isEmpty()) appendLine("  " + (c.freezeProblem?.let { "Unknown: $it" } ?: "None stored"))
-        for (f in c.freezeFrames) { appendLine("  Saved with ${f.code} (module ${f.ecu})"); f.values.forEach { (s, v) -> appendLine("    ${s.name}: ${dev.obdash.obd.Units.format(v, s.decimals)} ${s.unit}") } }
+        for (f in c.freezeFrames) { appendLine("  Saved with ${f.code} (module ${f.ecu})"); f.values.forEach { (s, v) -> appendLine("    ${s.name}: ${dev.obdash.obd.Units.text(s, v)}") } }
     }
 }

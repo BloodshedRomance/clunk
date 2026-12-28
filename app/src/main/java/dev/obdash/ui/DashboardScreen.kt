@@ -177,7 +177,7 @@ private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, 
         for (w in shown) key(w.id) {
             val box = cellRect(area, w.cell(land), land, gap)!!
             Box(Modifier.offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }.size(with(dens) { box.width().toDp() }, with(dens) { box.height().toDp() })
-                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.format(it.second, s.decimals) + " " + s.unit } ?: "no data") } }
+                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.text(s, it.second) } ?: "no data") } }
                 .then(if (edit != null) Modifier.pointerInput(w.id, land) { detectTapGestures { edit.selected = w.id } } else Modifier)) {
                 Canvas(Modifier.fillMaxSize()) {
                     val f = Frame(src, tick, core.catalog(), link is Link.Connected, info?.supported)

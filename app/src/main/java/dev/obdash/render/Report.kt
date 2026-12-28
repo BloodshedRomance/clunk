@@ -36,7 +36,7 @@ object Report {
     }
 
     private fun summary(d: ReportData): Block {
-        val cat = Sensors.catalog(); val rows = d.series.keys.filter { !it.startsWith("gps.l") }.mapNotNull { k -> Analysis.stat(d.series[k]!!)?.let { (cat[k] ?: return@let null) to it } }.sortedBy { it.first.key }
+        val cat = Sensors.catalog(); val rows = d.series.keys.filter { !it.startsWith("gps.l") }.mapNotNull { k -> cat[k]?.let { s -> Analysis.stat(Units.values(s, d.series[k]!!))?.let { Units.view(s) to it } } }.sortedBy { it.first.key }
         val down = outages(d); val head = listOfNotNull(if (d.session.demo) "DEMO DATA, not from a vehicle" else null,
             "Recorded ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(d.session.startedAt))}, ${clock(d.length)} long", d.session.protocol.takeIf { it.isNotBlank() },
             if (down.first > 0) "Disconnected ${down.first} times, ${down.second / 1000} s in all. Those gaps are left empty." else null)
@@ -58,9 +58,10 @@ object Report {
         for (e in d.events) if (e.kind == "disconnect") { n++; if (at == null) at = e.t } else if (e.kind == "connect" || e.kind == "stop") at?.let { ms += e.t - it; at = null }
         return n to ms }
 
-    private fun chart(d: ReportData, w: Widget) = Block(146f, "") { c, r ->
+    private fun chart(d: ReportData, own: Widget) = Block(146f, "") { c, r ->
+        val w = Sensors.catalog()[own.sensors.first()]?.let { own.copy(unit = own.shown(it)) } ?: own
         val note: (Sensor) -> String = { s ->
-            val u = w.unit ?: s.unit; val f = { v: Double -> Units.format(Units.convert(v, s.unit, u), s.decimals) }
+            val u = w.shown(s); val f = { v: Double -> Units.format(Units.convert(v, s.unit, u), Units.digits(s, u)) }
             Analysis.stat(d.series[s.key].orEmpty())?.let { "${f(it.min)} to ${f(it.max)} $u" } ?: "no data"
         }
         Renderer(1f).draw(c, r, w, Frame(d.source, d.length, Sensors.catalog(), true, null, -1, d.length, note))
@@ -83,8 +84,8 @@ object Report {
     }
 
     private fun scatter(d: ReportData, xk: String, yk: String): Block? {
-        val cat = Sensors.catalog(); val sx = cat[xk] ?: return null; val sy = cat[yk] ?: return null
-        val pts = Analysis.pair(d.series[xk].orEmpty(), d.series[yk].orEmpty(), if (sx.pace == Pace.SLOW) 7000 else 1500); if (pts.size < 2) return null
+        val cat = Sensors.catalog(); val sx = Units.view(cat[xk] ?: return null); val sy = Units.view(cat[yk] ?: return null)
+        val pts = Analysis.pair(Units.values(cat.getValue(xk), d.series[xk].orEmpty()), Units.values(cat.getValue(yk), d.series[yk].orEmpty()), if (sx.pace == Pace.SLOW) 7000 else 1500); if (pts.size < 2) return null
         fun range(v: List<Double>): Pair<Double, Double> { val a = v.min(); val b = v.max(); val p = ((b - a) * .05).coerceAtLeast(.01); return a - p to b + p }
         val (x0, x1) = range(pts.map { it.second }); val (y0, y1) = range(pts.map { it.third })
         return Block(270f, "${sy.name} against ${sx.name.replaceFirstChar { it.lowercase() }}") { c, r ->

@@ -125,7 +125,7 @@ fun SensorsScreen(core: Core, custom: () -> Unit, back: () -> Unit) {
             val v = now.let { core.engine.live.series(s.key) }; val last = v?.lastValue(); val always = s.isGps || prefs.dataLog > 0; val on = always || s.key in prefs.logged
             Row(Modifier.fillMaxWidth().clickable(enabled = !always) { core.settings.logged(if (on) prefs.logged - s.key else prefs.logged + s.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(on, null, Modifier.padding(8.dp)); Column(Modifier.weight(1f)) { Text(s.name, color = Ink); Text(s.key, color = Ink2, fontSize = 11.sp) }
-                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(last?.let { "${Units.format(it.second, s.decimals)} ${s.unit}" } ?: "—", color = if (last != null && now - last.first < 7000) Ink else Ink2); Text("%.1f per s".format(v?.rate(now) ?: 0.0), color = Ink2, fontSize = 11.sp) }
+                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(last?.let { Units.text(s, it.second) } ?: "—", color = if (last != null && now - last.first < 7000) Ink else Ink2); Text("%.1f per s".format(v?.rate(now) ?: 0.0), color = Ink2, fontSize = 11.sp) }
             }
         } }
     }
@@ -185,6 +185,7 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
         SoundCard(core)
         GpsCard(core); UploadCard(core)
+        UnitsCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
         Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))

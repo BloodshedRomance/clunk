@@ -19,6 +19,8 @@ data class Prefs(
     /** Learned per adapter: the most sensors it takes in one request. */
     val batchCap: Int = 6,
     val vehicle: Long = 1, val byVin: Boolean = false,
+    /** Units changed from their defaults, by [dev.obdash.obd.Units.Choice.key]. */
+    val units: Map<String, String> = emptyMap(),
 )
 
 private val LEARNED = listOf("speed", "batchCap", "tune", "stats")
@@ -42,6 +44,7 @@ class Settings(c: Context) {
         dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.AUTO,
         p.getString("warnSound", null) ?: "BEEPS", p.getInt("warnVolume", 50), p.getInt("batchCap", 6),
         p.getLong("vehicle", 1), p.getBoolean("byVin", false),
+        runCatching { json.decodeFromString<Map<String, String>>(p.getString("units", null) ?: "{}") }.getOrDefault(emptyMap()).also { dev.obdash.obd.Units.chosen = it },
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
     fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol"); if (a.address != now.adapter?.address) { for (k in LEARNED) remove(k) } }
@@ -74,6 +77,7 @@ class Settings(c: Context) {
     fun batchCap(n: Int) = put { putInt("batchCap", n) }
     fun warnVolume(n: Int) = put { putInt("warnVolume", n.coerceIn(0, 100)) }
     fun gps(b: Boolean) = put { putBoolean("gps", b) }
+    fun unit(key: String, shown: String) = put { putString("units", json.encodeToString(now.units + (key to shown))) }
     fun look(s: String) = put { putString("look", s) }
     fun custom(l: List<dev.obdash.obd.CustomSensor>) = put { putString("custom", json.encodeToString(l)) }
     fun upload(url: String, wifi: Boolean) = put { putString("uploadUrl", url); putBoolean("uploadWifi", wifi); if (url != now.uploadUrl) remove("uploadNote") }

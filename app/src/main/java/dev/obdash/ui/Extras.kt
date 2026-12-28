@@ -101,6 +101,16 @@ private fun CustomEditor(s: CustomSensor, back: () -> Unit, save: (CustomSensor)
     } }
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun UnitsCard(core: Core) {
+    val p by core.settings.flow.collectAsStateWithLifecycle()
+    Card { Text("Units", color = Ink); Text("For dashboards, graphs and reports. A dashboard tile can still use its own. CSV files name the unit on every row and do not change.", color = Ink2, fontSize = 13.sp)
+        Units.choices.forEach { c -> val now = p.units[c.key]?.takeIf { it in c.units } ?: c.units[0]
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(c.name, color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { c.units.forEach { u -> FilterChip(u == now, { core.settings.unit(c.key, u) }, { Text(u) }) } } } } }
+}
+
 /** Off, 1, 5 or 10 minutes, and what it has produced. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

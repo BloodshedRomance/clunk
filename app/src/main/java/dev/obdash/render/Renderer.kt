@@ -96,8 +96,8 @@ class Renderer(private val dp: Float) {
 
     private fun label(w: Widget, s: Sensor) = w.title?.takeIf { it.isNotBlank() } ?: s.short
     private fun num(w: Widget, s: Sensor, v: Double): String {
-        val u = w.unit ?: s.unit
-        val d = w.decimals ?: if (u != s.unit && u == "mV") 0 else s.decimals
+        val u = w.shown(s)
+        val d = w.decimals ?: Units.digits(s, u)
         return Units.format(Units.convert(v, s.unit, u), d)
     }
 
@@ -120,7 +120,7 @@ class Renderer(private val dp: Float) {
             fit(c, "—", r.centerX(), cy, r.width(), r.height() * .3f, Colors.INK2, Paint.Align.CENTER)
             fit(c, sh.note!!, r.centerX(), r.bottom - 7 * dp, r.width() - 12 * dp, hs * .85f, Colors.INK2, Paint.Align.CENTER); return
         }
-        val u = w.unit ?: s.unit; val size = r.height() * .44f
+        val u = w.shown(s); val size = r.height() * .44f
         text.typeface = bold; text.textSize = size; val t = num(w, s, sh.value); val us = size * .42f
         text.textSize = us; val uw = text.measureText(u) + 4 * dp
         val max = r.width() - 16 * dp - uw
@@ -151,7 +151,7 @@ class Renderer(private val dp: Float) {
         val z = RectF(o).apply { inset(th * .85f, th * .85f) }; p.strokeWidth = 3 * dp; p.color = Colors.WARN
         w.warnHigh?.let { if (it < hi) c.drawArc(z, start + ang(it), sweep - ang(it), false, p) }
         w.warnLow?.let { if (it > lo) c.drawArc(z, start, ang(it), false, p) }
-        val u = w.unit ?: s.unit
+        val u = w.shown(s)
         for ((v, a) in listOf(lo to 150.0, hi to 30.0)) {
             val rr = rad - th * 2.2f; val x = cx + rr * cos(Math.toRadians(a)).toFloat(); val y = cy + rr * sin(Math.toRadians(a)).toFloat() + hs * 1.1f
             fit(c, num(w, s, v), x, y, rad * .6f, hs * .85f, Colors.INK2, if (v == lo) Paint.Align.LEFT else Paint.Align.RIGHT)
@@ -171,9 +171,9 @@ class Renderer(private val dp: Float) {
         if (warn) border(c, r)
     }
 
-    private fun chart(c: Canvas, r: RectF, w: Widget, all: List<Sensor>, f: Frame) {
+    private fun chart(c: Canvas, r: RectF, own: Widget, all: List<Sensor>, f: Frame) {
         // One axis: only sensors that share the first one's unit are drawn together.
-        val ss = all.filter { it.unit == all[0].unit }.take(3); val s0 = ss[0]; val u = w.unit ?: s0.unit
+        val ss = all.filter { it.unit == all[0].unit }.take(3); val s0 = ss[0]; val u = own.shown(s0); val w = own.copy(unit = u)
         val pad = 8 * dp; val fs = (r.height() * .085f).coerceIn(10 * dp, 14 * dp); val colors = Colors.forSensors(ss, w.color)
         val lo = w.low(s0); val hi = w.high(s0)
         var x = r.left + pad; val ty = r.top + pad + fs * .8f; val span = f.spanMs ?: (w.seconds * 1000L)

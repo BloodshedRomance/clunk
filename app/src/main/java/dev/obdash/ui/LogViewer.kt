@@ -46,7 +46,7 @@ suspend fun loadLog(core: Core, id: Long): LogData? = withContext(Dispatchers.IO
     val s = core.dao.session(id) ?: return@withContext null; val drops = core.dao.events(id).filter { it.kind == "disconnect" }.map { it.t }.sorted().toLongArray(); val cat = Sensors.catalog(false)
     // Where the vehicle was belongs on a map, not on a graph.
     val tracks = core.dao.sensors(id).filter { it.sensor != "gps.lat" && it.sensor != "gps.lon" }.mapNotNull { k -> val sensor = cat[k.sensor] ?: return@mapNotNull null
-        val r = core.dao.series(id, k.sensor); if (r.isEmpty()) null else Track(sensor, LongArray(r.size) { r[it].t }, DoubleArray(r.size) { r[it].value }, drops) }
+        val r = core.dao.series(id, k.sensor); Units.values(sensor, r.map { it.t to it.value }).let { v -> if (v.isEmpty()) null else Track(Units.view(sensor), LongArray(v.size) { v[it].first }, DoubleArray(v.size) { v[it].second }, drops) } }
     val order = cat.keys.withIndex().associate { it.value to it.index }
     LogData(s, tracks.sortedBy { order[it.sensor.key] }, maxOf(1000, tracks.maxOfOrNull { it.last } ?: 0))
 }
