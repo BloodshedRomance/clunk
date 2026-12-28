@@ -78,11 +78,13 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(prefs.keepScreenOn, screen) {
             if (prefs.keepScreenOn && screen == "dash") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        BackHandler(at != "dash") { at = if (at.startsWith("report:")) "graphs:" + at.substringAfter(":") else if (at == "graphs:0") "dash" else if (at.startsWith("graphs:")) "replay:" + at.substringAfter(":") else if (at.startsWith("replay:")) "history" else if (at == "custom") "sensors" else if (at == "find") "custom" else if (at == "vehicles" || at == "licenses") "settings" else "dash" }
+        val recording = RecordingTab.of(screen)
+        fun up() = if (recording != null) { if (at.endsWith(":0")) "dash" else "history" } else if (at == "custom") "sensors" else if (at == "find") "custom" else if (at == "vehicles" || at == "licenses") "settings" else "dash"
+        BackHandler(at != "dash") { at = up() }
         val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         LaunchedEffect(land, screen) { WindowCompat.getInsetsController(window, window.decorView).run {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (land && screen == "dash") hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars()) } }
+            if (land && (screen == "dash" || recording == RecordingTab.DIALS)) hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars()) } }
         Column(Modifier.fillMaxSize().background(Page).windowInsetsPadding(WindowInsets.safeDrawing)) {
             // Above every screen, so simulated numbers can never pass for the truck's.
             if (demo) Row(Modifier.fillMaxWidth().background(Color(0xFFFBB315)).clickable { core.setDemo(false) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -98,11 +100,9 @@ class MainActivity : ComponentActivity() {
                 screen == "licenses" -> LicensesScreen { at = "settings" }
                 screen == "timing" -> PerformanceScreen(core) { at = "dash" }
                 screen == "codes" -> CodesScreen(core) { at = "dash" }
-                screen == "history" -> HistoryScreen(core, { at = "dash" }) { at = "replay:$it" }
+                screen == "history" -> HistoryScreen(core, { at = "dash" }) { at = "dials:$it" }
                 screen == "settings" -> SettingsScreen(core, { at = "dash" }, scroll) { at = it }
-                screen.startsWith("replay:") -> ReplayScreen(core, screen.substringAfter(":").toLong(), { at = "graphs:" + screen.substringAfter(":") }) { at = "history" }
-                screen.startsWith("graphs:") -> screen.substringAfter(":").toLong().let { id -> LogViewerScreen(core, id, { at = "report:$it" }) { at = if (id == 0L) "dash" else "replay:$id" } }
-                screen.startsWith("report:") -> ReportScreen(core, screen.substringAfter(":").toLong()) { at = "graphs:" + screen.substringAfter(":") }
+                recording != null -> screen.substringAfter(":").let { id -> RecordingScreen(core, id.toLong(), recording, { at = it.route + ":" + id }) { at = up() } }
             }
         }
     }

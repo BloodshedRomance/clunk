@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
     return t
 }
 
-private class Draft(val dashboard: Dashboard, widgets: List<Widget>) { var widgets by mutableStateOf(widgets); var name by mutableStateOf(dashboard.name); var selected by mutableStateOf<Long?>(null) }
+internal class Draft(val dashboard: Dashboard, widgets: List<Widget>) { var widgets by mutableStateOf(widgets); var name by mutableStateOf(dashboard.name); var selected by mutableStateOf<Long?>(null) }
 
 @Composable
 fun DashboardScreen(core: Core, go: (String) -> Unit) {
@@ -178,7 +178,7 @@ private fun EditBar(d: Draft, land: Boolean, cancel: () -> Unit, add: () -> Unit
 }
 
 @Composable
-private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, m: Modifier) {
+internal fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, m: Modifier, replay: (() -> Frame)? = null) {
     val tick by ticker(core, 66); val spoken by ticker(core, 2000); val dens = LocalDensity.current; val r = remember(dens.density) { Renderer(dens.density) }
     val link by core.engine.link.collectAsStateWithLifecycle(); val info by core.engine.info.collectAsStateWithLifecycle(); val src = remember { LiveSource(core.engine.live) }
     BoxWithConstraints(m.padding(horizontal = 4.dp)) {
@@ -188,10 +188,10 @@ private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, 
         for (w in shown) key(w.id) {
             val box = cellRect(area, w.cell(land), land, gap)!!
             Box(Modifier.offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }.size(with(dens) { box.width().toDp() }, with(dens) { box.height().toDp() })
-                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.text(s, it.second) } ?: "no data") } }
+                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { if (replay != null) replay().let { it.source.at(s.key, it.cursor ?: it.now) } else core.engine.live.series(s.key)?.lastValue() }?.let { dev.obdash.obd.Units.text(s, it.second) } ?: "no data") } }
                 .then(if (edit != null) Modifier.pointerInput(w.id, land) { detectTapGestures { edit.selected = w.id } } else Modifier)) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val f = Frame(src, tick, core.catalog(), link is Link.Connected, info?.supported)
+                    val f = replay?.invoke() ?: Frame(src, tick, core.catalog(), link is Link.Connected, info?.supported)
                     drawIntoCanvas { r.draw(it.nativeCanvas, RectF(0f, 0f, size.width, size.height), w, f) }
                 }
                 if (edit != null) Handles(edit, w, land, area)

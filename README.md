@@ -33,6 +33,7 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 
 ### Recording and graphs
 - **Data log:** every 1, 5 or 10 minutes, saves a CSV file with the readings from that time: the standard OBD2 sensors CLUNK can read from your vehicle, plus any custom or hidden ones you have added.
+- **Replay on the dials:** open a recording and watch the drive again on your own dashboards at 1, 4 or 16 times the speed. Dials, Charts, Graphs and Report stay one tap apart and keep your place in the drive.
 - **Graphs:** every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
 - **Report:** summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share. Recordings can also be shared as CSV or JSON files.
 - **More:** GPS track (off until you switch it on), and 0-60 and quarter mile timing.
