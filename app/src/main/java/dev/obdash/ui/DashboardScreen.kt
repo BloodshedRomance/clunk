@@ -74,7 +74,7 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
     fun save() { val d = draft ?: return; scope.launch { core.dao.save(Dashboard.of(d.name.ifBlank { "Dashboard" }, d.dashboard.position, d.widgets, d.dashboard.id)); draft = null } }
     BackHandler(draft != null) { draft = null }
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Column(Modifier.fillMaxSize()) {
         val d = draft
         if (d == null) StatusBar(core, pages.getOrNull(pager.currentPage)?.first?.name ?: "", go) {
             scope.launch { val n = pages.size; core.dao.save(Dashboard.of("Dashboard ${n + 1}", (pages.maxOfOrNull { it.first.position } ?: 0) + 1, emptyList())); jumpTo = n }
@@ -85,12 +85,14 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
                 if (!editing) detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); draft = Draft(dash, saved) }) else detectTapGestures { d.selected = null }
             })
         }
-        if (d != null) d.widgets.firstOrNull { it.id == d.selected }?.let { w ->
-            Row(Modifier.fillMaxWidth().background(Tile).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        // Always present while editing: if it came and went, the page would change size under the finger and end the drag.
+        if (d != null) Row(Modifier.fillMaxWidth().height(48.dp).background(Tile).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            val w = d.widgets.firstOrNull { it.id == d.selected }
+            if (w == null) Text("Drag to move, drag the corner to resize, tap for options", color = Ink2, fontSize = 13.sp) else {
                 fun set(n: Widget) { d.widgets = d.widgets.map { if (it.id == n.id) n else it } }
                 TextButton({ config = w }) { Text("Edit") }
                 TextButton({ set(w.copy(locked = !w.locked)) }) { Text(if (w.locked) "Unlock" else "Lock") }
-                TextButton({ if (!w.locked) { d.widgets = d.widgets.filter { it.id != w.id }; d.selected = null } }, enabled = !w.locked) { Text("Remove") }
+                TextButton({ d.widgets = d.widgets.filter { it.id != w.id }; d.selected = null }, enabled = !w.locked) { Text("Remove") }
             }
         } else if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
             repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(0xFF444444))) }
@@ -110,11 +112,8 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
 
 @Composable
 private fun StatusBar(core: Core, name: String, go: (String) -> Unit, addPage: () -> Unit) {
-    val link by core.engine.link.collectAsStateWithLifecycle(); val rec by core.recorder.current.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle()
+    val link by core.engine.link.collectAsStateWithLifecycle(); val rec by core.recorder.current.collectAsStateWithLifecycle()
     val now by ticker(core, 1000); var menu by remember { mutableStateOf(false) }; val l = link
-    if (demo) Row(Modifier.fillMaxWidth().background(Warn).clickable { core.setDemo(false) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Text("DEMO DATA, not your vehicle", color = Color.Black, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text("Exit demo", color = Color.Black, fontSize = 13.sp)
-    }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -157,7 +156,7 @@ private fun EditBar(d: Draft, land: Boolean, cancel: () -> Unit, add: () -> Unit
 
 @Composable
 private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, m: Modifier) {
-    val tick by ticker(core, 66); val dens = LocalDensity.current; val r = remember(dens.density) { Renderer(dens.density) }
+    val tick by ticker(core, 66); val spoken by ticker(core, 2000); val dens = LocalDensity.current; val r = remember(dens.density) { Renderer(dens.density) }
     val link by core.engine.link.collectAsStateWithLifecycle(); val info by core.engine.info.collectAsStateWithLifecycle(); val src = remember { LiveSource(core.engine.live) }
     BoxWithConstraints(m.padding(horizontal = 4.dp)) {
         val area = RectF(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()); val gap = with(dens) { 2.dp.toPx() }
@@ -166,7 +165,7 @@ private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, 
         for (w in shown) key(w.id) {
             val box = cellRect(area, w.cell(land), land, gap)!!
             Box(Modifier.offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }.size(with(dens) { box.width().toDp() }, with(dens) { box.height().toDp() })
-                .semantics { contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { "%.${s.decimals}f ${s.unit}".format(it.second) } ?: "no data") } }
+                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.format(it.second, s.decimals) + " " + s.unit } ?: "no data") } }
                 .then(if (edit != null) Modifier.pointerInput(w.id, land) { detectTapGestures { edit.selected = w.id } } else Modifier)) {
                 Canvas(Modifier.fillMaxSize()) {
                     val f = Frame(src, tick, core.catalog(), link is Link.Connected, info?.supported)

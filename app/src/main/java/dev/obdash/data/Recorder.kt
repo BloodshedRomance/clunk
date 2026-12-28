@@ -24,13 +24,14 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     private var runningSince: Long? = null
     private var stoppedSince: Long? = null
     private var lastData = 0L
+    private var adapter: dev.obdash.obd.AdapterInfo? = null
     /** Set when the person stops a trip themselves, so automatic logging does not restart it a second later. */
     private var holdOff = false
 
     suspend fun start(auto: Boolean = false): Long = lock.withLock { begin(auto) }
     private suspend fun begin(auto: Boolean): Long {
         _now.value?.let { return it.id }
-        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo))
+        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo, adapter = adapter?.id ?: "", protocol = adapter?.protocolName ?: ""))
         lastData = e; stoppedSince = null; if (!auto) holdOff = false
         _now.value = Recording(id, auto, e, w); mark(e, "start", if (auto) "engine running" else "manual"); flushLocked(); return id
     }
@@ -46,8 +47,8 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
 
     suspend fun on(ev: EngineEvent): Unit = lock.withLock {
         when (ev) {
-            is EngineEvent.Up -> { mark(ev.elapsed, "connect", ev.info.protocolName); _now.value?.let { dao.describe(it.id, ev.info.id, ev.info.protocolName) } }
-            is EngineEvent.Down -> { mark(ev.elapsed, "disconnect", ev.why); runningSince = null }
+            is EngineEvent.Up -> { adapter = ev.info; mark(ev.elapsed, "connect", ev.info.protocolName); _now.value?.let { dao.describe(it.id, ev.info.id, ev.info.protocolName) } }
+            is EngineEvent.Down -> { adapter = null; mark(ev.elapsed, "disconnect", ev.why); runningSince = null }
             is EngineEvent.Reading -> {
                 val s = ev.sample
                 if (s.key == "010C") engine(s.value, s.elapsed)

@@ -76,16 +76,16 @@ object Presets {
     fun ram(): List<Pair<String, List<Widget>>> {
         n = 0
         val overview = listOf(
-            w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 8, 7)) { it.copy(warnHigh = 5000.0) },
-            w(Kind.GAUGE, listOf("0105"), Cell(7, 0, 5, 6), Cell(8, 0, 6, 7)) { it.copy(min = 40.0, max = 130.0, warnHigh = 112.0) },
-            d("0104", Cell(0, 6, 4, 3), Cell(0, 7, 5, 5)),
-            d("013C", Cell(4, 6, 4, 3), Cell(5, 7, 5, 5)) { it.copy(warnHigh = 900.0) },
-            d("013D", Cell(8, 6, 4, 3), Cell(10, 7, 4, 5)) { it.copy(warnHigh = 900.0) },
-            d("0106", Cell(0, 9, 4, 3), Cell(14, 0, 5, 3)), d("0108", Cell(0, 12, 4, 3), Cell(19, 0, 5, 3)),
-            d("0107", Cell(4, 9, 4, 3), Cell(14, 3, 5, 3)), d("0109", Cell(4, 12, 4, 3), Cell(19, 3, 5, 3)),
-            d("calc.trim1", Cell(8, 9, 4, 3), Cell(14, 6, 5, 3)) { it.copy(warnLow = -15.0, warnHigh = 15.0) },
-            d("calc.trim2", Cell(8, 12, 4, 3), Cell(19, 6, 5, 3)) { it.copy(warnLow = -15.0, warnHigh = 15.0) },
-            w(Kind.CHART, listOf("calc.trim1", "calc.trim2"), Cell(0, 15, 12, 5), Cell(14, 9, 10, 3)) { it.copy(min = -25.0, max = 25.0) },
+            w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 6, 7)) { it.copy(warnHigh = 5000.0) },
+            w(Kind.GAUGE, listOf("0105"), Cell(7, 0, 5, 6), Cell(6, 0, 6, 7)) { it.copy(min = 40.0, max = 130.0, warnHigh = 112.0) },
+            d("0104", Cell(0, 6, 4, 3), Cell(0, 7, 4, 5)),
+            d("013C", Cell(4, 6, 4, 3), Cell(4, 7, 4, 5)) { it.copy(warnHigh = 900.0) },
+            d("013D", Cell(8, 6, 4, 3), Cell(8, 7, 4, 5)) { it.copy(warnHigh = 900.0) },
+            d("0106", Cell(0, 9, 4, 3), Cell(12, 0, 4, 3)), d("0108", Cell(0, 12, 4, 3), Cell(12, 3, 4, 3)),
+            d("0107", Cell(4, 9, 4, 3), Cell(16, 0, 4, 3)), d("0109", Cell(4, 12, 4, 3), Cell(16, 3, 4, 3)),
+            d("calc.trim1", Cell(8, 9, 4, 3), Cell(20, 0, 4, 3)) { it.copy(warnLow = -15.0, warnHigh = 15.0) },
+            d("calc.trim2", Cell(8, 12, 4, 3), Cell(20, 3, 4, 3)) { it.copy(warnLow = -15.0, warnHigh = 15.0) },
+            w(Kind.CHART, listOf("calc.trim1", "calc.trim2"), Cell(0, 15, 12, 5), Cell(12, 6, 12, 6)) { it.copy(min = -25.0, max = 25.0) },
             w(Kind.CHART, listOf("010C"), Cell(0, 20, 12, 4), Cell(0, 0, 2, 2)),
         )
         // RPM already has a gauge in landscape; there is no room to repeat it as a chart there.
@@ -97,7 +97,7 @@ object Presets {
             "Trims and catalysts" to listOf(
                 w(Kind.CHART, listOf("0106", "0107"), Cell(0, 0, 12, 6), Cell(0, 0, 12, 6)) { it.copy(min = -25.0, max = 25.0, title = "Bank 1 trims") },
                 w(Kind.CHART, listOf("0108", "0109"), Cell(0, 6, 12, 6), Cell(12, 0, 12, 6)) { it.copy(min = -25.0, max = 25.0, title = "Bank 2 trims") },
-                w(Kind.CHART, listOf("013C", "013D"), Cell(0, 12, 12, 6), Cell(0, 6, 12, 6)) { it.copy(min = 200.0, max = 1000.0, title = "Catalyst temperature") },
+                w(Kind.CHART, listOf("013C", "013D"), Cell(0, 12, 12, 6), Cell(0, 6, 12, 6)) { it.copy(min = 200.0, max = 1000.0, title = "Catalysts") },
                 w(Kind.CHART, listOf("010C"), Cell(0, 18, 12, 6), Cell(12, 6, 12, 6)),
             ),
         )

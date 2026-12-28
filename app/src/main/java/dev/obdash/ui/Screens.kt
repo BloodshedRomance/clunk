@@ -44,7 +44,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun Titled(title: String, back: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)) {
+fun Titled(title: String, back: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) { if (back != null) TextButton(back) { Text("Back") }; Text(title, fontSize = 20.sp, color = Ink) }
     content()
 }
@@ -59,7 +59,7 @@ fun share(c: Context, files: List<File>, mime: String) {
 }
 fun exports(c: Context) = File(c.cacheDir, "exports").apply { mkdirs(); listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }
 
-private data class Found(val address: String, val name: String, val paired: Boolean)
+private data class Found(val address: String, val name: String, val paired: Boolean, val addressType: Int = Bt.UNKNOWN)
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -70,19 +70,21 @@ fun SetupScreen(core: Core, canLeave: Boolean, done: () -> Unit) {
     val granted = remember(tick) { Bt.hasPermission(c) }; val on = remember(tick) { Bt.adapter(c)?.isEnabled == true }
     val found = remember { mutableStateMapOf<String, Found>() }; var scanning by remember { mutableStateOf(false) }
     val steps = remember { mutableStateListOf<String>() }; var testing by remember { mutableStateOf<Found?>(null) }; var failed by remember { mutableStateOf<Found?>(null) }; var job by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(granted, on, tick) { if (granted && on) runCatching { Bt.adapter(c)!!.bondedDevices.forEach { found[it.address] = Found(it.address, it.name ?: it.address, true) } } }
+    // An LE adapter stops announcing itself while connected, so the current one has to be listed from memory.
+    LaunchedEffect(granted, on, tick) { core.settings.now.adapter?.let { found[it.address] = Found(it.address, it.name, false, it.addressType) }
+        if (granted && on) runCatching { Bt.adapter(c)!!.bondedDevices.forEach { found[it.address] = Found(it.address, it.name ?: it.address, true) } } }
     if (scanning) DisposableEffect(Unit) {
         val s = Bt.adapter(c)?.bluetoothLeScanner
-        val cb = object : ScanCallback() { override fun onScanResult(t: Int, r: ScanResult) { val n = r.device.name ?: r.scanRecord?.deviceName ?: return; if (r.device.address !in found) found[r.device.address] = Found(r.device.address, n, false) } }
+        val cb = object : ScanCallback() { override fun onScanResult(t: Int, r: ScanResult) { val n = r.device.name ?: r.scanRecord?.deviceName ?: return; if (r.device.address !in found) found[r.device.address] = Found(r.device.address, n, false, if (android.os.Build.VERSION.SDK_INT >= 35) r.device.addressType else Bt.UNKNOWN) } }
         runCatching { s?.startScan(cb) }; onDispose { runCatching { s?.stopScan(cb) } }
     }
     LaunchedEffect(scanning) { if (scanning) { delay(20_000); scanning = false } }
     fun choose(f: Found) { job?.cancel(); scanning = false; steps.clear(); failed = null; testing = f
         job = scope.launch {
-            core.release()
-            val r = withContext(Dispatchers.IO) { Bt.probe(c, f.address) { s -> scope.launch { steps += s } } }
+            core.release(); var kind = f.addressType
+            val r = withContext(Dispatchers.IO) { Bt.probe(c, f.address, f.addressType, { kind = it }) { s -> scope.launch { steps += s } } }
             testing = null
-            if (r != null) { core.settings.adapter(SavedAdapter(f.address, f.name, r.first)); core.useAdapter(); done() } else failed = f
+            if (r != null) { core.settings.adapter(SavedAdapter(f.address, f.name, r.first, kind)); core.useAdapter(); done() } else failed = f
         } }
     Titled("Choose your adapter", if (canLeave) ({ job?.cancel(); if (core.settings.now.adapter != null) core.useAdapter(); done() }) else null) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -98,7 +100,7 @@ fun SetupScreen(core: Core, canLeave: Boolean, done: () -> Unit) {
                             Row { TextButton({ choose(f) }) { Text("Try again") }; TextButton({ core.settings.adapter(SavedAdapter(f.address, f.name, Bt.order(Bt.adapter(c)!!.getRemoteDevice(f.address))[0])); core.useAdapter(); done() }) { Text("Use it anyway") } } } }
                     val likely = Regex("obd|elm|vlink|v-link|veepeak|vgate|carista|link|icar|scan", RegexOption.IGNORE_CASE)
                     found.values.sortedWith(compareBy({ !likely.containsMatchIn(it.name) }, { !it.paired }, { it.name })).forEach { f ->
-                        Card(Modifier.clickable(enabled = testing == null) { choose(f) }) { Text(f.name, color = Ink, fontSize = 16.sp); Text(if (f.paired) "Paired" else "Nearby, Bluetooth LE", color = Ink2, fontSize = 12.sp) }
+                        Card(Modifier.clickable(enabled = testing == null) { choose(f) }) { Text(f.name, color = Ink, fontSize = 16.sp); Text(if (f.address == core.settings.now.adapter?.address) "In use now" else if (f.paired) "Paired" else "Nearby, Bluetooth LE", color = Ink2, fontSize = 12.sp) }
                     }
                     if (found.isEmpty()) Text("No paired devices yet.", color = Ink2)
                     Row { TextButton({ c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Pair a new one") }; TextButton({ scanning = !scanning }) { Text(if (scanning) "Searching…" else "Search for LE adapters") } }

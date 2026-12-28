@@ -97,8 +97,9 @@ class Renderer(private val dp: Float) {
         // The sensor's own label always stays visible, even under a custom title.
         val name = label(w, s).let { if (it == s.short || w.kind == Kind.CHART) it else "$it · ${s.short}" }
         val right = when { warn -> "⚠"; sh.stale && sh.value != null -> sh.note; else -> null }
-        val rw = right?.let { fit(c, it, r.right - pad, y, r.width() * .45f, size, Colors.WARN, Paint.Align.RIGHT) + 4 * dp } ?: 0f
-        fit(c, name, r.left + pad, y, r.width() - 2 * pad - rw, size, Colors.INK2, Paint.Align.LEFT)
+        // The name gets its space first; the note is smaller and takes what is left. A bank label must never be cut to fit a note.
+        val nw = fit(c, name, r.left + pad, y, r.width() - 2 * pad - (if (warn) size * 1.3f else 0f), size, Colors.INK2, Paint.Align.LEFT)
+        right?.let { fit(c, it, r.right - pad, y, r.width() - 2 * pad - nw - 4 * dp, if (warn) size else size * .72f, Colors.WARN, Paint.Align.RIGHT) }
     }
 
     private fun digital(c: Canvas, r: RectF, w: Widget, s: Sensor, f: Frame) {
@@ -180,7 +181,8 @@ class Renderer(private val dp: Float) {
             x += each
         }
         text.textSize = fs * .85f
-        val lw = maxOf(text.measureText(num(w, s0, lo)), text.measureText(num(w, s0, hi))) + 5 * dp
+        // Same margin on every chart, so the same moment sits at the same place on all of them.
+        val lw = maxOf(text.measureText("-00.0"), text.measureText(num(w, s0, lo)), text.measureText(num(w, s0, hi))) + 5 * dp
         val b = RectF(r.left + pad + lw, r.top + pad + fs * 1.5f, r.right - pad, r.bottom - pad - fs * 1.1f)
         if (b.height() < 12 * dp || b.width() < 20 * dp) return
         fun y(v: Double) = (b.bottom - ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0) * b.height()).toFloat()

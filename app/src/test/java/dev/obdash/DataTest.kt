@@ -52,6 +52,9 @@ class DataTest {
         assertEquals(listOf(1000L, 61_500L), db.dao().series(id, "010C").map { it.t }); assertEquals("resume", db.dao().events(id).last().kind)
         now += 3600_000; val c = rec(); assertNull(c.recover()); assertEquals(wall0 + 1_000_000 + 61_500, db.dao().session(id)!!.endedAt)
     }
+    @Test fun recordingStartedWhileConnectedNamesTheAdapter() = runBlocking {
+        val r = rec(); r.on(EngineEvent.Up(info, now)); val s = db.dao().session(r.start())!!; assertEquals("ELM327 v1.5" to "CAN 11-bit 500k", s.adapter to s.protocol)
+    }
     @Test fun onlyChosenSensorsAreSaved() = runBlocking {
         val r = rec(); r.keys = setOf("0105"); val id = r.start(); now += 10; r.rpm(1.0); r.on(EngineEvent.Reading(Sample("0105", 90.0, "°C", now))); r.stop()
         assertEquals(listOf("0105"), db.dao().sensors(id).map { it.sensor })

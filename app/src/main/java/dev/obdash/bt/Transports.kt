@@ -13,6 +13,7 @@ import android.bluetooth.BluetoothSocket
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import dev.obdash.obd.BlockedException
 import dev.obdash.obd.Elm327
 import dev.obdash.obd.LinkLost
@@ -39,12 +40,17 @@ object Bt {
     fun hasPermission(c: Context) = c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
     fun adapter(c: Context) = c.getSystemService(BluetoothManager::class.java)?.adapter
 
-    fun open(c: Context, address: String, radio: Radio): Transport {
+    const val UNKNOWN = BluetoothDevice.ADDRESS_TYPE_UNKNOWN
+
+    fun open(c: Context, address: String, radio: Radio, addressType: Int = UNKNOWN, foundType: (Int) -> Unit = {}): Transport {
         if (!hasPermission(c)) throw BlockedException("Nearby devices permission is off")
         val a = adapter(c) ?: throw BlockedException("This phone has no Bluetooth")
         if (!a.isEnabled) throw BlockedException("Bluetooth is off")
-        val d = a.getRemoteDevice(address)
-        return if (radio == Radio.BLE) BleTransport(c, d) else ClassicTransport(c, d)
+        if (radio == Radio.CLASSIC) return ClassicTransport(c, a.getRemoteDevice(address))
+        // An LE address is either public or random, and connecting with the wrong kind just hangs. Try the likely one, then the other.
+        val kinds = if (addressType == BluetoothDevice.ADDRESS_TYPE_RANDOM) listOf(1, 0) else listOf(0, 1)
+        val ways = if (Build.VERSION.SDK_INT >= 33) kinds.map { it to a.getRemoteLeDevice(address, it) } else listOf(UNKNOWN to a.getRemoteDevice(address))
+        return BleTransport(c, ways, foundType)
     }
 
     /** Which radio to try first. The phone knows for paired devices; a dual device usually has its serial port on classic. */
@@ -56,13 +62,13 @@ object Bt {
     }
 
     /** Connects each way until something identifies itself as an ELM327. Reports what happened at every step. */
-    suspend fun probe(c: Context, address: String, step: (String) -> Unit): Pair<Radio, String>? {
+    suspend fun probe(c: Context, address: String, addressType: Int, foundType: (Int) -> Unit, step: (String) -> Unit): Pair<Radio, String>? {
         val d = adapter(c)?.getRemoteDevice(address) ?: return null
         for (r in order(d)) {
             step("Trying ${r.label}…")
             var t: Transport? = null
             try {
-                t = open(c, address, r); t.open()
+                t = open(c, address, r, addressType, foundType); t.open()
                 val e = Elm327(t); e.reset()
                 step("${r.label}: ${e.adapterId}")
                 return r to e.adapterId
@@ -140,14 +146,15 @@ object BleSerial {
     }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @SuppressLint("MissingPermission")
-class BleTransport(private val c: Context, private val d: BluetoothDevice) : Transport {
+class BleTransport(private val c: Context, private val ways: List<Pair<Int, BluetoothDevice>>, private val foundType: (Int) -> Unit) : Transport {
     override val label = Radio.BLE.label
     override val incoming = Channel<String>(Channel.UNLIMITED)
     private var gatt: BluetoothGatt? = null
     private var out: BluetoothGattCharacteristic? = null
     @Volatile private var mtu = 23
-    private val connected = CompletableDeferred<Unit>(); private val services = CompletableDeferred<Unit>()
+    @Volatile private var connected = CompletableDeferred<Unit>(); private val services = CompletableDeferred<Unit>()
     private val mtuDone = CompletableDeferred<Unit>(); private val subscribed = CompletableDeferred<Boolean>()
     private val wrote = Channel<Boolean>(Channel.CONFLATED)
 
@@ -157,8 +164,9 @@ class BleTransport(private val c: Context, private val d: BluetoothDevice) : Tra
 
     private val cb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
+            if (gatt != null && g !== gatt) return // late news from an attempt already given up on
             if (state == BluetoothProfile.STATE_CONNECTED && status == 0) connected.complete(Unit)
-            else if (state == BluetoothProfile.STATE_DISCONNECTED) fail(if (connected.isCompleted) "Bluetooth connection lost" else "Adapter not reachable")
+            else if (state == BluetoothProfile.STATE_DISCONNECTED) { if (connected.isCompleted && !connected.let { it.getCompletionExceptionOrNull() != null }) fail("Bluetooth connection lost") else connected.completeExceptionally(IOException("Adapter not reachable")) }
         }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) { if (status == 0) services.complete(Unit) else fail("Could not read the adapter's services") }
         override fun onMtuChanged(g: BluetoothGatt, m: Int, status: Int) { if (status == 0) mtu = m; mtuDone.complete(Unit) }
@@ -167,13 +175,18 @@ class BleTransport(private val c: Context, private val d: BluetoothDevice) : Tra
         override fun onCharacteristicChanged(g: BluetoothGatt, x: BluetoothGattCharacteristic, v: ByteArray) { incoming.trySend(String(v, Charsets.ISO_8859_1)) }
         @Deprecated("Called on Android 12 only")
         override fun onCharacteristicChanged(g: BluetoothGatt, x: BluetoothGattCharacteristic) {
-            @Suppress("DEPRECATION") if (android.os.Build.VERSION.SDK_INT < 33) x.value?.let { incoming.trySend(String(it, Charsets.ISO_8859_1)) }
+            @Suppress("DEPRECATION") if (Build.VERSION.SDK_INT < 33) x.value?.let { incoming.trySend(String(it, Charsets.ISO_8859_1)) }
         }
     }
 
     override suspend fun open() {
-        val g = d.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE) ?: throw IOException("Adapter not reachable"); gatt = g
-        withTimeoutOrNull(15_000) { connected.await() } ?: throw IOException("Adapter not reachable")
+        var up: BluetoothGatt? = null
+        for ((kind, d) in ways) {
+            connected = CompletableDeferred(); val g = d.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE) ?: continue; gatt = g
+            if (withTimeoutOrNull(5_000) { runCatching { connected.await() }.onFailure { if (it is CancellationException) throw it }.isSuccess } == true) { up = g; if (kind != Bt.UNKNOWN) foundType(kind); break }
+            runCatching { g.disconnect(); g.close() }; gatt = null
+        }
+        val g = up ?: throw IOException("Adapter not reachable")
         if (g.requestMtu(247)) withTimeoutOrNull(3000) { mtuDone.await() }
         if (!g.discoverServices()) throw IOException("Could not read the adapter's services")
         withTimeoutOrNull(10_000) { services.await() } ?: throw IOException("Could not read the adapter's services")
@@ -185,7 +198,7 @@ class BleTransport(private val c: Context, private val d: BluetoothDevice) : Tra
         g.setCharacteristicNotification(n, true)
         n.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))?.let { x ->
             val v = if (n.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            val ok = if (android.os.Build.VERSION.SDK_INT >= 33) g.writeDescriptor(x, v) == BluetoothStatusCodes.SUCCESS
+            val ok = if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(x, v) == BluetoothStatusCodes.SUCCESS
                 else @Suppress("DEPRECATION") { x.value = v; g.writeDescriptor(x) }
             if (!ok || withTimeoutOrNull(5000) { subscribed.await() } != true) throw IOException("Could not subscribe to the adapter")
         }
@@ -196,7 +209,7 @@ class BleTransport(private val c: Context, private val d: BluetoothDevice) : Tra
         val type = if (x.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         for (part in text.toByteArray(Charsets.ISO_8859_1).toList().chunked(mtu - 3)) {
             wrote.tryReceive(); val b = part.toByteArray()
-            val ok = if (android.os.Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(x, b, type) == BluetoothStatusCodes.SUCCESS
+            val ok = if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(x, b, type) == BluetoothStatusCodes.SUCCESS
                 else @Suppress("DEPRECATION") { x.value = b; x.writeType = type; g.writeCharacteristic(x) }
             if (!ok || withTimeoutOrNull(3000) { wrote.receive() } != true) throw LinkLost("Bluetooth connection lost")
         }

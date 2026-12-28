@@ -8,8 +8,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import android.content.res.Configuration
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -59,7 +67,15 @@ class MainActivity : ComponentActivity() {
             if (prefs.keepScreenOn && screen == "dash") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         BackHandler(at != "dash") { at = if (at.startsWith("replay:")) "history" else "dash" }
-        Box(Modifier.fillMaxSize().background(Page)) {
+        val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        LaunchedEffect(land, screen) { WindowCompat.getInsetsController(window, window.decorView).run {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (land && screen == "dash") hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars()) } }
+        Column(Modifier.fillMaxSize().background(Page).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Above every screen, so simulated numbers can never pass for the truck's.
+            if (demo) Row(Modifier.fillMaxWidth().background(Warn).clickable { core.setDemo(false) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text("DEMO DATA, not your vehicle", color = Color.Black, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text("Exit demo", color = Color.Black, fontSize = 13.sp)
+            }
             when {
                 screen == "dash" -> DashboardScreen(core) { at = it }
                 screen == "setup" -> SetupScreen(core, prefs.adapter != null || at == "setup") { at = "dash" }

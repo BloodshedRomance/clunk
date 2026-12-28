@@ -102,7 +102,7 @@ class Core(private val app: Application) {
         if (!_demo.value) recorder.recover()
         engine.savedProtocol = if (_demo.value) null else settings.now.protocol
         if (_demo.value) { val sim = SimAdapter(clock); engine.start { sim } }
-        else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio) }
+        else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
     }
 
     private suspend fun disconnect() = lock.withLock { engine.stop() }
