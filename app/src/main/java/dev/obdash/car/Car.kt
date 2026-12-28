@@ -51,6 +51,8 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
     private var surface: SurfaceContainer? = null
     private var area: Rect? = null
     private var top = ""
+    /** Beside another app the car can give a space that is taller than wide; the upright layout fits that one. */
+    private var wide = true
 
     init { lifecycle.addObserver(this) }
 
@@ -74,7 +76,7 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
     /** Rebuilding the template is rate limited by the car, so only do it when a button would actually change. */
     private fun buttons() { val t = "${pages.getOrNull(index)?.first?.id}${core.recorder.current.value != null}"; if (t != top) { top = t; invalidate() } }
 
-    private fun refresh() { core.engine.show("car", pages.getOrNull(index)?.second.orEmpty().filter { it.landscape != Presets.HIDDEN }.flatMap { it.sensors }.toSet()) }
+    private fun refresh() { core.engine.show("car", pages.getOrNull(index)?.second.orEmpty().filter { it.cell(wide) != Presets.HIDDEN }.flatMap { it.sensors }.toSet()) }
 
     private fun turn(by: Int) { if (pages.isNotEmpty()) { index = Math.floorMod(index + by, pages.size); refresh(); draw(); buttons() } }
 
@@ -105,11 +107,12 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15 * dp; color = if (on && !core.demo.value) Colors.INK2 else Colors.WARN }
         val status = (if (core.demo.value) "DEMO DATA · " else "") + (page?.first?.name ?: "No dashboards") + " · " + (if (core.settings.now.adapter == null && !core.demo.value) "Choose an adapter on the phone" else linkText(link, core.clock()))
         val pen = Renderer(dp); val x = pen.wordmark(c, r.left + 8 * dp, r.top + 18 * dp, 17 * dp)
-        c.drawText(status, x + 10 * dp, r.top + 18 * dp, p)
+        c.drawText(android.text.TextUtils.ellipsize(status, android.text.TextPaint(p), r.right - 28 * dp - x - 10 * dp, android.text.TextUtils.TruncateAt.END).toString(), x + 10 * dp, r.top + 18 * dp, p)
         if (core.recorder.current.value != null) { p.color = Color.RED; c.drawCircle(r.right - 16 * dp, r.top + 13 * dp, 6 * dp, p) }
         page ?: return
         val g = RectF(r.left + 4 * dp, r.top + 26 * dp, r.right - 4 * dp, r.bottom - 4 * dp)
+        if (wide != g.width() >= g.height()) { wide = !wide; refresh() }
         val f = Frame(LiveSource(core.engine.live), core.clock(), core.catalog(), on, core.engine.info.value?.supported)
-        dev.obdash.render.drawPage(c, g, page.second, true, pen, f, 2 * dp)
+        dev.obdash.render.drawPage(c, g, page.second, wide, pen, f, 2 * dp)
     }
 }
