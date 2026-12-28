@@ -27,7 +27,7 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 ![All ten themes showing the same drive at the same time](docs/themes.gif)
 
 ### Recording and graphs
-- **Data log:** every 1, 5 or 10 minutes, saves a CSV file with all the sensor data received during that time.
+- **Data log:** every 1, 5 or 10 minutes, saves a CSV file with the readings from that time: the standard OBD2 sensors CLUNK can read from your vehicle, plus any custom or hidden ones you have added.
 - **Graphs:** every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
 - **Report:** summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share.
 - **More:** GPS track (off until you switch it on), and 0-60 and quarter mile timing.
@@ -86,7 +86,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
 - Demo mode is chosen by hand, labelled on every screen and in every export, and forgotten when the app closes.
 
 ## Data log
-Settings > Data log: Off, 1, 5 or 10 minutes. While on, every available sensor is recorded continuously from engine start. At each interval, all the readings received since the last file are saved as a new CSV in `Download/CLUNK`; whatever is left is saved when the trip ends.
+Settings > Data log: Off, 1, 5 or 10 minutes. While on, the standard OBD2 sensors CLUNK can read from your vehicle are recorded continuously from engine start, plus any custom or hidden ones you have added. That is not everything the vehicle knows: brand-specific readings, such as oil pressure on some vehicles, are only included once you find and add them. At each interval, all the readings received since the last file are saved as a new CSV in `Download/CLUNK`; whatever is left is saved when the trip ends.
 Only the newest 10 files are kept; older ones are deleted from that folder. With upload on, unsent files are kept longer, up to 100. Move a file to another folder to keep it. The recordings inside the app are not deleted.
 Columns: `time_utc,elapsed_s,type,pid,name,value,unit,note`. One row per reading; parts of a trip share one timeline and can be joined.
 Menu > Graphs opens the newest recording; any other can be picked there. Each sensor is drawn on its own scale, and tapping its name shows that scale on the left. Report, PDF has the summary, fuel trim maps, and any sensor against another.
