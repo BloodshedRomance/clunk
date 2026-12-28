@@ -228,7 +228,9 @@ class Renderer(private val dp: Float) {
         // Speed around engine speed needs no name: mph and rpm say what they are, and the dial gets the room.
         val named = !(w.title.isNullOrBlank() && s.key == "010D" && s2.key == "010C"); header(c, r, w, s, sh, warn, hs, named)
         val top = r.top + if (named) 10 * dp + hs else 8 * dp; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.62f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.62f) / 2
-        val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape); val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
+        val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape)
+        if (GaugeStyle.now == GaugeStyle.CLASSIC) { combined(c, RectF(r.left, top, r.right, r.bottom - 8 * dp), w, w2, s, s2, sh, sh2, warn, hs); if (warn) border(c, r); return }
+        val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
         val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * .64f)
         for ((d, col, big) in listOf(Triple(outer, colors[0], text1), Triple(inner, colors[1], text2))) with(d) {
             val th = maxOf(outer.rad * if (d === outer) .09f else .05f, 3 * dp); val ls = (outer.rad * if (d === outer) .1f else .075f).coerceIn(8 * dp, 18 * dp); val line = (outer.rad * .014f).coerceIn(1 * dp, 2.5f * dp); val edge = this.rad - th - outer.rad * .02f
@@ -246,8 +248,8 @@ class Renderer(private val dp: Float) {
     }
 
     /** What both gauge styles share: where the dial is and how a value turns into an angle. */
-    private inner class Dial(val c: Canvas, val w: Widget, val s: Sensor, val sh: Shown, val warn: Boolean, val hs: Float, val cx: Float, val cy: Float, val rad: Float) {
-        val lo = w.low(s); val hi = w.high(s); val u = w.shown(s); val start = 150f; val sweep = 240f
+    private inner class Dial(val c: Canvas, val w: Widget, val s: Sensor, val sh: Shown, val warn: Boolean, val hs: Float, val cx: Float, val cy: Float, val rad: Float, val start: Float = 150f, val sweep: Float = 240f) {
+        val lo = w.low(s); val hi = w.high(s); val u = w.shown(s)
         val marks = Marks.of(Units.convert(lo, s.unit, u), Units.convert(hi, s.unit, u), if (rad >= 100 * dp) 8 else 6)
         val value = sh.value?.let { num(w, s, it) } ?: "—"
         val large = rad >= 72 * dp && marks != null
@@ -321,6 +323,36 @@ class Renderer(private val dp: Float) {
         if (sh.value == null || !pct) fit(c, if (sh.value == null) sh.note!! else u, x + tw + 5 * dp, base, len / 2, if (sh.value == null) hs else us, Colors.INK2, Paint.Align.LEFT)
     }
 
+    /** From a short tail behind the middle to a tip on the scale. */
+    private fun needle(d: Dial, color: Int) = with(d) { sh.value?.let { v ->
+        val a = ang(v); val half = rad * .035f
+        path.rewind(); path.moveTo(x(a - 90, half), y(a - 90, half)); path.lineTo(x(a, rad * .93f), y(a, rad * .93f)); path.lineTo(x(a + 90, half), y(a + 90, half)); path.lineTo(x(a + 180, rad * .16f), y(a + 180, rad * .16f)); path.close()
+        p.style = Paint.Style.FILL; p.color = if (sh.stale) Colors.STALE else color; c.drawPath(path, p) } }
+
+    /** Two sensors on one round face, like the combined gauges sold for older cars: a long needle for the first, and a small fan at the bottom for the second. */
+    private fun combined(c: Canvas, r: RectF, w: Widget, w2: Widget, s: Sensor, s2: Sensor, sh: Shown, sh2: Shown, warn: Boolean, hs: Float) {
+        val rad = minOf(r.width() / 2 - 10 * dp, r.height() / 2 - 2 * dp); val cx = r.centerX(); val cy = r.centerY(); val second = Colors.forSensors(listOf(s, s2), w.color)[1]; val line = (rad * .014f).coerceIn(1 * dp, 3 * dp)
+        val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val fan = Dial(c, w2, s2, sh2, false, hs, cx, cy + rad * .72f, rad * .4f, 180f, 180f)
+        p.style = Paint.Style.STROKE; p.strokeWidth = line; p.color = Colors.INK2; c.drawCircle(cx, cy, rad, p)
+        for ((d, ls) in listOf(outer to (rad * .125f).coerceIn(8 * dp, 24 * dp), fan to rad * .075f)) with(d) {
+            val main = d === outer; val long = this.rad * if (main) .11f else .16f; val edge = if (main) this.rad - line * 2 else this.rad; val labels = if (main) this.rad >= 55 * dp else ls >= 6.5f * dp; if (main) zones(edge, this.rad * .045f)
+            marks?.all?.forEach { m -> val named = m.label != null; ray(ang(m), edge - long * (if (named) 1f else .55f), edge, line * if (named) 1.4f else .7f, if (named) Colors.INK else Colors.INK2)
+                if (labels && named) { val k = edge - long - ls * .8f; fit(c, m.label!!, x(ang(m), k), y(ang(m), k) + ls * .35f, this.rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
+        }
+        needle(outer, w.color ?: Colors.NEEDLE); needle(fan, second)
+        for ((d, k) in listOf(outer to .07f, fan to .035f)) { p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawCircle(d.cx, d.cy, rad * k, p); p.color = Colors.INK2; c.drawCircle(d.cx, d.cy, rad * k * .4f, p) }
+        // The number sits in a window that the needle passes behind, so it can always be read.
+        val box = RectF(cx - rad * .33f, cy - rad * .56f, cx + rad * .33f, cy - rad * .16f); p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(box, rad * .05f, rad * .05f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1 * dp; p.color = Colors.GRID; c.drawRoundRect(box, rad * .05f, rad * .05f, p)
+        val roomy = rad >= 80 * dp; outer.number(rad * .34f, rad * .58f, cy - rad * if (roomy) .28f else .24f)
+        // On a small dial the window only has room for the number.
+        fit(c, sh.note ?: outer.u, cx, cy + rad * if (roomy) -.185f else .27f, rad * .6f, maxOf(rad * .085f, 7 * dp), if (sh.stale && sh.value != null) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
+        // The second value and its unit, together in the middle below the fan.
+        val unit = if (fan.u == outer.u || fan.u.length < 3) "${s2.short} ${fan.u}" else fan.u; val said = if (sh2.value == null) "" else " $unit"; val y = cy + rad * .9f; val us = maxOf(rad * .075f, 7 * dp)
+        text.typeface = bold; text.textSize = rad * .13f; val nw = text.measureText(fan.value); text.typeface = plain; text.textSize = us; val x = cx - (nw + text.measureText(said)) / 2
+        fit(c, fan.value, x, y, rad * .6f, rad * .13f, if (sh2.stale) Colors.INK2 else second, Paint.Align.LEFT, bold); if (said.isNotEmpty()) fit(c, said, x + nw, y, rad * .5f, us, Colors.INK2, Paint.Align.LEFT)
+    }
+
     /** An analog dial: numbers all the way around, a needle from the middle, and the exact value below it. */
     private fun classic(d: Dial) = with(d) {
         val line = (rad * .02f).coerceIn(1 * dp, 3 * dp); val big = rad >= 62 * dp; val ls = (rad * .13f).coerceIn(9 * dp, 20 * dp)
@@ -332,11 +364,7 @@ class Renderer(private val dp: Float) {
         // The dial counts engine speed in thousands, so it says so.
         fit(c, if (big && marks?.thousands == true) "$u × 1000" else u, cx, cy - rad * .24f, rad * .8f, (rad * .13f).coerceAtLeast(8 * dp), Colors.INK2, Paint.Align.CENTER)
         number(rad * .32f, rad * .85f, cy + rad * .62f)
-        if (sh.value == null) fit(c, sh.note!!, cx, cy + rad * .38f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER) else {
-            val a = ang(sh.value); val red = if (sh.stale) Colors.STALE else w.color ?: Colors.NEEDLE; val half = rad * .035f
-            path.rewind(); path.moveTo(x(a - 90, half), y(a - 90, half)); path.lineTo(x(a, rad * .93f), y(a, rad * .93f)); path.lineTo(x(a + 90, half), y(a + 90, half)); path.lineTo(x(a + 180, rad * .16f), y(a + 180, rad * .16f)); path.close()
-            p.style = Paint.Style.FILL; p.color = red; c.drawPath(path, p)
-        }
+        if (sh.value == null) fit(c, sh.note!!, cx, cy + rad * .38f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER) else needle(d, w.color ?: Colors.NEEDLE)
         p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawCircle(cx, cy, rad * .085f, p); p.color = Colors.INK2; c.drawCircle(cx, cy, rad * .035f, p)
     }
 
