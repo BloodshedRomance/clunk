@@ -20,25 +20,52 @@ object Colors {
         BLACK("Black", true, listOf(0xFF000000, 0xFF0A0A0A, 0xFF2A2A2A, 0xFFF6F6F6, 0xFFA6A6A6, 0xFF1AA0E0, 0xFFF26A0E, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
         LIGHT("Light", false, listOf(0xFFF0F0F0, 0xFFFFFFFF, 0xFFDADADA, 0xFF141414, 0xFF565656, 0xFF2A78D6, 0xFFD9531E, 0xFF00826B, 0xFF9A5B00, 0xFFA8A8A8)),
     }
+    /** The colors of the readings, on any background: the main one, the second one and a spare, for dark and for light. With [red], warnings are red, as amber would not stand out. */
+    enum class Theme(val label: String, internal val dark: List<Long>, internal val light: List<Long>, internal val red: Boolean = false) {
+        SIGNATURE("Signature", listOf(0xFF19A9E5, 0xFFFF7500, 0xFF00A888), listOf(0xFF2A78D6, 0xFFD9531E, 0xFF00826B)),
+        /** As released up to 0.3.3: green, with blue and orange kept for the two banks. */
+        ORIGINAL("Original", listOf(0xFF338CED, 0xFFE76624, 0xFF00A888), listOf(0xFF2A78D6, 0xFFD9531E, 0xFF00826B)),
+        LAGOON("Lagoon", listOf(0xFF18D5B1, 0xFFFFF176, 0xFF8C7BE8), listOf(0xFF008C80, 0xFFA87F00, 0xFF6A4CE2), true),
+        EMBER("Ember", listOf(0xFFFFBF24, 0xFFFF7500, 0xFF1AA0E0), listOf(0xFFBF8200, 0xFFB5370A, 0xFF2A78D6), true),
+        GLACIER("Glacier", listOf(0xFFF5F7FA, 0xFF009DFF, 0xFF00A888), listOf(0xFF37424D, 0xFF1E7FE0, 0xFF00826B)),
+        AFTER_HOURS("After Hours", listOf(0xFFA78BFA, 0xFFFF80AB, 0xFF1AA0E0), listOf(0xFF6A4CE2, 0xFFD23B7F, 0xFF2A78D6)),
+        RALLY("Rally", listOf(0xFFACF542, 0xFF00E5C0, 0xFF8C7BE8), listOf(0xFF6A9A00, 0xFF00767F, 0xFF6A4CE2)),
+        /** Also tints the text, so nothing on a dark screen is white. */
+        NIGHT("Night amber", listOf(0xFFD28A00, 0xFFB0452F, 0xFF7F9A3A), listOf(0xFFB06F00, 0xFF8E2F1C, 0xFF5E7F2A), true),
+        MONO("Monochrome", listOf(0xFFDADADA, 0xFF7C7C7C, 0xFFA8A8A8), listOf(0xFF2E2E2E, 0xFF8A8A8A, 0xFF5C5C5C)),
+        CUSTOM("Custom", listOf(0, 0, 0xFFA8A8A8), listOf(0, 0, 0xFF5C5C5C));
+        /** The two colors seen most, to show what a theme looks like. */
+        fun main(dark: Boolean) = shade(if (this == ORIGINAL) 2 else 0, dark); fun second(dark: Boolean) = shade(if (this == ORIGINAL) 0 else 1, dark)
+        internal fun shade(i: Int, dark: Boolean) = if (this == CUSTOM && i < 2) own[i] else (if (dark) this.dark else light)[i].toInt()
+    }
+    /** For a theme of one's own. Each is readable on every background. */
+    val swatches = listOf(0xFF1AA0E0, 0xFF3F7FE8, 0xFF8C7BE8, 0xFFC05FD0, 0xFFE24D8B, 0xFFE5484D, 0xFFF26A0E, 0xFFC98500, 0xFF7F9A2A, 0xFF2FA048, 0xFF12A89D, 0xFF8A8A8A).map { it.toInt() }
+    @Volatile var theme = Theme.SIGNATURE
+    @Volatile var own = listOf(swatches[0], swatches[6])
+    /** Takes over what is saved in the settings. */
+    fun use(p: dev.obdash.data.Prefs) { look = Look.entries.firstOrNull { it.name == p.look } ?: Look.DARK; theme = Theme.entries.firstOrNull { it.name == p.theme } ?: Theme.SIGNATURE; own = listOf(p.main, p.second) }
     @Volatile var look = Look.DARK
     private val instead = ThreadLocal<Look?>()
     /** Draws in another look on this thread only, so making a PDF never recolors the screen. */
     fun <T> using(l: Look, f: () -> T): T { val old = instead.get(); instead.set(l); try { return f() } finally { instead.set(old) } }
-    private fun at(i: Int) = (instead.get() ?: look).c[i].toInt()
+    private fun at(i: Int): Int { val l = instead.get() ?: look; val t = theme
+        return if (i in 5..7) t.shade(i - 5, l.dark) else if (t == Theme.NIGHT && l.dark && i == 3) 0xFFFFD8A0.toInt() else if (t == Theme.NIGHT && l.dark && i == 4) 0xFFB4925F.toInt() else if (t.red && i == 8) (if (l.dark) 0xFFFF4B45 else 0xFFC62828).toInt() else l.c[i].toInt() }
     val PAGE get() = at(0); val TILE get() = at(1); val GRID get() = at(2); val INK get() = at(3); val INK2 get() = at(4)
     val BANK1 get() = at(5); val BANK2 get() = at(6); val THIRD get() = at(7); val WARN get() = at(8); val STALE get() = at(9)
+    /** The app's name keeps its color in every theme. */
+    val LOGO get() = (if ((instead.get() ?: look).dark) 0xFFFF7500 else 0xFFD9531E).toInt()
     /** The needle of a classic gauge, readable on dark and light. */
     val NEEDLE = 0xFFE53935.toInt()
     /** Choices offered in the editor. */
     val choices get() = listOf(BANK1, BANK2, THIRD, 0xFFE24D8B.toInt(), 0xFF9887EF.toInt(), INK)
 
-    /** Bank 1 is always blue and bank 2 always orange, on every chart. */
+    /** Bank 1 always has the main color and bank 2 the second one, on every chart. */
     fun forSensors(s: List<Sensor>, custom: Int?): List<Int> {
         val used = mutableListOf<Int>()
         s.forEachIndexed { i, x ->
-            // Engine speed and throttle, what the driver does, are orange; everything else is blue.
-            val bank = when { "B1" in x.short -> BANK1; "B2" in x.short || x.key == "010C" || x.key == "0111" -> BANK2; else -> BANK1 }
-            used += if (i == 0 && custom != null) custom else (listOf(bank) + listOf(BANK1, BANK2, THIRD)).firstOrNull { it !in used } ?: INK
+            // Engine speed and throttle, what the driver does, have the second color; everything else has the main one.
+            val old = theme == Theme.ORIGINAL; val bank = if (old) (if ("B1" in x.short) BANK1 else if ("B2" in x.short) BANK2 else THIRD) else when { "B1" in x.short -> BANK1; "B2" in x.short || x.key == "010C" || x.key == "0111" -> BANK2; else -> BANK1 }
+            used += if (i == 0 && custom != null) custom else (listOf(bank) + (if (old) listOf(THIRD, BANK1, BANK2) else listOf(BANK1, BANK2, THIRD))).firstOrNull { it !in used } ?: INK
         }
         return used
     }
@@ -109,6 +136,9 @@ class Renderer(private val dp: Float) {
         fun staleAfter(s: Sensor) = when (s.pace) { Pace.RARE -> 15_000L; Pace.SLOW -> 7000L; else -> 3000L }
         fun age(ms: Long): String { val s = ms / 1000; return if (s < 60) "${s}s ago" else if (s < 3600) "${s / 60}m ago" else "${s / 3600}h ago" }
     }
+
+    /** The app's name, standing on [y]. Returns where it ends. */
+    fun wordmark(c: Canvas, x: Float, y: Float, size: Float): Float { text.textSkewX = -.2f; val w = fit(c, "CLUNK", x, y, size * 6, size, Colors.LOGO, Paint.Align.LEFT, bold); text.textSkewX = 0f; return x + w }
 
     fun draw(c: Canvas, r: RectF, w: Widget, f: Frame) {
         p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(r, 10 * dp, 10 * dp, p)
@@ -195,10 +225,9 @@ class Renderer(private val dp: Float) {
     /** Two sensors in one gauge, like speed around engine speed. The range, unit, color and limits set for it belong to the outer one. */
     private fun double(c: Canvas, r: RectF, w: Widget, s: Sensor, s2: Sensor, f: Frame) {
         val sh = shown(s, f); val sh2 = shown(s2, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); val hs = (r.height() * .07f).coerceIn(11 * dp, 18 * dp)
-        // Speed around engine speed needs no name: mph and rpm say what they are. It carries the app's name instead.
-        val signed = w.title.isNullOrBlank() && s.key == "010D" && s2.key == "010C"; header(c, r, w, s, sh, warn, hs, !signed)
-        if (signed) { text.textSkewX = -.2f; fit(c, "CLUNK", r.left + 10 * dp, r.top + 8 * dp + hs * .8f, r.width() * .3f, hs, Colors.forSensors(listOf(s, s2), null)[1], Paint.Align.LEFT, bold); text.textSkewX = 0f }
-        val top = r.top + 10 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.72f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.72f) / 2
+        // Speed around engine speed needs no name: mph and rpm say what they are, and the dial gets the room.
+        val named = !(w.title.isNullOrBlank() && s.key == "010D" && s2.key == "010C"); header(c, r, w, s, sh, warn, hs, named)
+        val top = r.top + if (named) 10 * dp + hs else 8 * dp; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.62f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.62f) / 2
         val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape); val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
         val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * .64f)
         for ((d, col, big) in listOf(Triple(outer, colors[0], text1), Triple(inner, colors[1], text2))) with(d) {

@@ -26,6 +26,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -172,11 +177,25 @@ fun HistoryScreen(core: Core, back: () -> Unit, open: (Long) -> Unit) {
     }
 }
 
+/** The background and the colors are separate, so every theme works on each background. */
 @Composable
-fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
+private fun ThemeCard(core: Core, p: dev.obdash.data.Prefs) = Card { val looks = dev.obdash.render.Colors.Look.entries; val dark = dev.obdash.render.Colors.look.dark
+    @Composable fun dot(c: Int, size: Int = 14) = Box(Modifier.size(size.dp).clip(CircleShape).background(Color(c)))
+    Text("Theme", color = Ink); Row { looks.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } }
+    dev.obdash.render.Colors.Theme.entries.forEach { t -> val on = p.theme == t.name
+        Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { core.settings.theme(t.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(on, null); Text(t.label, color = Ink, modifier = Modifier.padding(start = 10.dp).weight(1f)); dot(t.main(dark)); Spacer(Modifier.width(6.dp)); dot(t.second(dark)) } }
+    if (p.theme == "CUSTOM") for ((name, second) in listOf("Main color" to false, "RPM, throttle and bank 2" to true)) { val now = if (second) p.second else p.main; val other = if (second) p.main else p.second
+        Text(name, color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        FlowRow { dev.obdash.render.Colors.swatches.forEachIndexed { i, c -> Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = c != other, onClickLabel = "Color ${i + 1}") { core.settings.ownColors(if (second) p.main else c, if (second) c else p.second) }
+            .border(if (c == now) 3.dp else 0.dp, if (c == now) Ink else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) { if (c != other) dot(c, 30) else dot(c, 10) } } } }
+}
+
+@Composable
+fun SettingsScreen(core: Core, back: () -> Unit, scroll: ScrollState = rememberScrollState(), go: (String) -> Unit) {
     val p by core.settings.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val info by core.engine.info.collectAsStateWithLifecycle()
     @Composable fun toggle(t: String, d: String, on: Boolean, set: (Boolean) -> Unit) = Card(Modifier.clickable { set(!on) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t, color = Ink); Text(d, color = Ink2, fontSize = 13.sp) }; Switch(on, null) } }
-    Titled("Settings", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
+    Titled("Settings", back) { Column(Modifier.verticalScroll(scroll)) {
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
         val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val cur = vs.firstOrNull { it.id == p.vehicle }
         Card(Modifier.clickable { go("vehicles") }) { Text("Vehicles", color = Ink); Text(cur?.name.orEmpty().ifEmpty { "Optional. Name yours, read its VIN, or add another." } + if (vs.size > 1) ", ${vs.size} in total" else "", color = Ink2, fontSize = 13.sp)
@@ -189,7 +208,7 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         SoundCard(core)
         GpsCard(core); UploadCard(core)
         UnitsCard(core)
-        Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
+        ThemeCard(core, p)
         Card { Text("Gauge style", color = Ink); Row { dev.obdash.render.GaugeStyle.entries.forEach { g -> TextButton({ core.settings.gauges(g.name) }) { Text(g.label, color = if (p.gauges == g.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
         AboutCard { go("licenses") }

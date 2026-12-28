@@ -1,5 +1,6 @@
 package dev.obdash
 
+import androidx.test.core.app.ApplicationProvider
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,5 +56,21 @@ class LogPlotTest {
         for (l in Colors.Look.entries) { Colors.look = l; val b = Bitmap.createBitmap(1080, 900, Bitmap.Config.ARGB_8888); LogPlot(2.6f).draw(Canvas(b), 1080f, 900f, d, listOf("010C" to 0, "010D" to 1, "0105" to 2, "0106" to 3), "010C", 0, 2_000_000, 700_000)
             val px = IntArray(1080 * 900).also { b.getPixels(it, 0, 1080, 0, 0, 1080, 900) }.toSet(); for (i in 0..3) assertTrue("$l line $i", LogPlot.color(i) in px); File("build/plot").mkdirs(); File("build/plot/$l.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         Colors.look = Colors.Look.DARK
+    }
+
+    @Test fun everyThemeIsReadableOnEveryBackground() {
+        fun lum(c: Int) = androidx.core.graphics.ColorUtils.calculateLuminance(c)
+        fun contrast(a: Int, b: Int) = (maxOf(lum(a), lum(b)) + .05) / (minOf(lum(a), lum(b)) + .05)
+        val c = ApplicationProvider.getApplicationContext<android.content.Context>(); c.getSharedPreferences("settings", 0).edit().clear().commit(); val s = dev.obdash.data.Settings(c)
+        assertEquals("SIGNATURE", s.now.theme)
+        try { for (l in Colors.Look.entries) for (t in Colors.Theme.entries) { s.look(l.name); s.theme(t.name); Colors.use(dev.obdash.data.Settings(c).now); val at = "$l $t"
+                assertEquals(l, Colors.look); assertEquals(t, Colors.theme); assertEquals(at, 3, setOf(Colors.BANK1, Colors.BANK2, Colors.WARN).size)
+                for (x in listOf(Colors.BANK1, Colors.BANK2, Colors.WARN)) assertTrue("$at ${Integer.toHexString(x)}", contrast(x, Colors.TILE) >= 2.8); for (x in listOf(Colors.INK, Colors.INK2)) assertTrue(at, contrast(x, Colors.TILE) >= 4.5)
+                Colors.using(Colors.Look.LIGHT) { assertEquals(0xFFFFFFFF.toInt(), Colors.TILE); assertTrue(at, contrast(Colors.INK, Colors.TILE) > 10) } }
+            s.theme("ORIGINAL"); Colors.use(s.now); val all = dev.obdash.obd.Sensors.catalog()
+            fun of(vararg k: String) = Colors.forSensors(k.map { all[it]!! }, null)
+            assertEquals("as released", listOf(Colors.THIRD), of("010C")); assertEquals(listOf(Colors.BANK1, Colors.BANK2), of("0106", "0108")); s.theme("SIGNATURE"); Colors.use(s.now); assertEquals(listOf(Colors.BANK1, Colors.BANK2), of("010D", "010C"))
+            s.ownColors(Colors.swatches[3], Colors.swatches[9]); Colors.use(dev.obdash.data.Settings(c).now); assertEquals("CUSTOM", s.now.theme); assertEquals(Colors.swatches[3], Colors.BANK1); assertEquals(Colors.swatches[9], Colors.BANK2)
+        } finally { Colors.look = Colors.Look.DARK; Colors.theme = Colors.Theme.SIGNATURE; c.getSharedPreferences("settings", 0).edit().clear().commit() }
     }
 }
