@@ -11,7 +11,7 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 **Status: alpha.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. No other vehicle has been tried yet, so expect some rough edges. Built with [Claude Code](https://claude.com/claude-code).
 
 ## What it does
-- Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock. Start with a general page that adapts to your vehicle, and add ready-made ones for fuel trims, O2 sensors or a Ram 4.7L.
+- Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock. Starts with five ready-made pages fitted to what your vehicle reports: Drive, Engine, Fuel, Temps, and Data for everything at once. Performance, O2 sensors and Ram 4.7L are one tap to add. Gauges come in two styles, Modern and Classic.
 - Reconnects on its own after setup. Old readings are shown with their age, never as current. A connection counts as lost after about 10 seconds without a usable reply, so short hiccups do not end it.
 - Made for cheap adapters: finds the speed yours can handle, keeps the gauges on screen quick while logging, and shows whether the adapter itself is misbehaving. Fixed speeds are there too.
 - Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.

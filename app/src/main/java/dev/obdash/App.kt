@@ -90,6 +90,7 @@ class Core(private val app: Application) {
     init {
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
+        dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
             val v = settings.now.vehicle; val had = dao.dashboardsNow(v)
@@ -127,13 +128,15 @@ class Core(private val app: Application) {
         if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { warnSound() }
     }
 
-    private suspend fun startingPage(v: Long) = dao.addAll(listOf(Dashboard.of("Dashboard", 0, Presets.basic(), vehicle = v)))
+    private suspend fun startingPage(v: Long) = dao.addAll(Presets.starters.mapIndexed { i, p -> Dashboard.of(p.label, i, Presets.page(p, null, Sensors.catalog()), vehicle = v) })
 
-    /** Just connected: fit an untouched starting page to the vehicle, once, and look for a known VIN if asked to. */
+    /** Just connected: fit untouched starting pages to the vehicle, once, and look for a known VIN if asked to. */
     private suspend fun arrived() {
         val i = engine.info.value ?: return; val v = settings.now.vehicle
-        if (settings.fit && i.supported.isNotEmpty()) { settings.fit = false; val start = Dashboard.of("", 0, Presets.basic()).widgets
-            dao.dashboardsNow(v).filter { it.widgets == start }.forEach { d -> val w = Presets.fit(d.parsed(), i.supported, catalog(), true); if (w.isNotEmpty() && w != d.parsed()) dao.save(Dashboard.of(d.name, d.position, w, d.id, v)) } }
+        if (settings.fit && i.supported.isNotEmpty()) { settings.fit = false; val old = Presets.basic()
+            for (d in dao.dashboardsNow(v)) { val had = d.parsed()
+                val w = if (had == old) Presets.fit(had, i.supported, catalog(), true) else Presets.starters.firstOrNull { Presets.page(it, null, Sensors.catalog()) == had }?.let { Presets.page(it, i.supported, catalog()) } ?: continue
+                if (w.isNotEmpty() && w != had) dao.save(Dashboard.of(d.name, d.position, w, d.id, v)) } }
         if (settings.now.byVin && vehicles.flow.value.size > 1) scope.launch {
             val vin = try { engine.readVin() } catch (e: java.io.IOException) { null } ?: return@launch
             vehicles.flow.value.firstOrNull { it.vin == vin }?.let { if (!editing && settings.now.vehicle == v && it.id != v) switchVehicle(it.id) }
@@ -158,7 +161,7 @@ class Core(private val app: Application) {
     }
     /** Adds a ready-made page at the end. */
     suspend fun addDashboard(p: Presets.Page) {
-        val v = settings.now.vehicle; val l = dao.dashboardsNow(v); val name = if (p == Presets.Page.BLANK || p == Presets.Page.BASIC) "Dashboard ${l.size + 1}" else p.label
+        val v = settings.now.vehicle; val l = dao.dashboardsNow(v); val name = if (p == Presets.Page.BLANK) "Dashboard ${l.size + 1}" else p.label
         dao.save(Dashboard.of(name, (l.maxOfOrNull { it.position } ?: -1) + 1, Presets.page(p, engine.info.value?.supported, catalog()), vehicle = v))
     }
 

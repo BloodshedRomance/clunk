@@ -40,9 +40,11 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
     val f = remember { listOf(start.min, start.max, start.warnLow, start.warnHigh).map { mutableStateOf(show(it)) } }
     var dec by remember { mutableStateOf(start.decimals) }; var problem by remember { mutableStateOf<String?>(null) }; var picking by remember { mutableStateOf(isNew) }
 
+    var double by remember { mutableStateOf(start.kind == Kind.GAUGE && start.sensors.size > 1) }
+
     fun pick(k: String) {
         val n = cat.getValue(k)
-        sensors = if (kind == Kind.CHART && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (n.unit == s.unit && sensors.size < 3) sensors + k else listOf(k) } else listOf(k)
+        sensors = if (kind == Kind.GAUGE && double) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else sensors.take(1) + k } else if (kind == Kind.TABLE && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (sensors.size < MOST) sensors + k else sensors } else if (kind == Kind.CHART && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (n.unit == s.unit && sensors.size < 3) sensors + k else listOf(k) } else listOf(k)
         val to = cat.getValue(sensors[0])
         if (to.unit != s.unit) { unit = Units.shown(to); f.forEach { it.value = "" }; dec = null }
         // Coolant and catalysts are measured alike but shown differently. Keep a unit picked by hand.
@@ -56,14 +58,18 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
                     val v = f.map { parseLimit(it.value, s, unit) }
                     val lo = v[0].getOrNull() ?: s.min; val hi = v[1].getOrNull() ?: s.max
                     problem = when { v.any { it.isFailure } -> "Use numbers only, or leave a box empty"; lo >= hi -> "The low end of the range must be below the high end"; else -> null }
-                    if (problem == null) save(start.copy(kind = kind, sensors = if (kind == Kind.CHART) sensors else sensors.take(1), title = title.ifBlank { null }, unit = unit.takeIf { it != Units.shown(s) }, color = color,
+                    if (kind == Kind.TABLE) save(Widget(start.id, kind, sensors, start.portrait, start.landscape, title.ifBlank { null }, locked = start.locked))
+                    else if (problem == null) save(start.copy(kind = kind, sensors = if (kind == Kind.CHART || kind == Kind.GAUGE && double) sensors else sensors.take(1), title = title.ifBlank { null }, unit = unit.takeIf { it != Units.shown(s) }, color = color,
                         min = v[0].getOrNull(), max = v[1].getOrNull(), warnLow = v[2].getOrNull(), warnHigh = v[3].getOrNull(), decimals = dec, seconds = seconds))
                 }) { Text(if (isNew) "Add" else "Apply") } }
             problem?.let { Text(it, color = Warn) }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { Kind.entries.forEachIndexed { i, k -> SegmentedButton(kind == k, { kind = k; if (k != Kind.CHART) sensors = sensors.take(1) }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(k.label) } } }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { Kind.entries.forEachIndexed { i, k -> SegmentedButton(kind == k, { kind = k; if (k != Kind.GAUGE) double = false; if (k != Kind.TABLE) sensors = sensors.take(1) }, SegmentedButtonDefaults.itemShape(i, Kind.entries.size)) { Text(k.label) } } }
             OutlinedButton({ picking = !picking }, Modifier.fillMaxWidth()) { Text(sensors.mapNotNull { cat[it]?.name }.joinToString("\n") + if (picking) "" else "\nChange") }
+            if (kind == Kind.GAUGE) FilterChip(double, { double = !double; if (double) picking = true else sensors = sensors.take(1) }, { Text("Second sensor inside") })
             if (picking) {
+                if (double) Text("The first sensor is the outer ring. Tap another one to put it inside. The settings below are for the outer ring.", color = Ink2, fontSize = 12.sp)
                 if (kind == Kind.CHART) Text("Up to three sensors with the same unit share a chart", color = Ink2, fontSize = 12.sp)
+                if (kind == Kind.TABLE) Text("Up to $MOST sensors. The same reading from two banks shares a line.", color = Ink2, fontSize = 12.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Sensors this vehicle reports come first; the rest stay available for other vehicles.
                     fun ok(x: Sensor) = (supported == null || x.availableOn(supported, cat)) && (!x.isGps || core.settings.now.gps)
@@ -71,6 +77,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
                 }
             }
             OutlinedTextField(title, { title = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title (optional)") })
+            if (kind == Kind.TABLE) return@Column
             val us = Units.options(s.unit)
             if (us.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { us.forEach { u -> FilterChip(u == unit, {
                 val old = f.map { parseLimit(it.value, s, unit).getOrNull() }; unit = u; f.forEachIndexed { i, x -> x.value = show(old[i]) } }, { Text(u) }) } }
@@ -87,6 +94,9 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
         }
     }
 }
+
+/** The most sensors in one table. */
+private const val MOST = 16
 
 /** A new chart starts on a placeholder sensor; the first pick replaces it instead of adding to it. */
 private fun isNewFirst(now: List<String>, start: Widget, isNew: Boolean) = isNew && now == start.sensors

@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-enum class Kind(val label: String) { DIGITAL("Number"), GAUGE("Gauge"), CHART("Chart") }
+enum class Kind(val label: String) { DIGITAL("Number"), GAUGE("Gauge"), CHART("Chart"), TABLE("Table") }
 
 /** Position on the dashboard grid. */
 @Serializable data class Cell(val x: Int, val y: Int, val w: Int, val h: Int) {
@@ -68,19 +68,74 @@ object Grid {
 }
 
 object Presets {
-    enum class Page(val label: String) { BLANK("Blank"), BASIC("Basic"), TRIMS("Fuel trims"), O2("O2 sensors"), RAM("Ram 4.7L") }
+    enum class Page(val label: String) { DRIVE("Drive"), ENGINE("Engine"), FUEL("Fuel"), TEMPS("Temps"), DATA("Data"), PERFORMANCE("Performance"), O2("O2 sensors"), RAM("Ram 4.7L"), BLANK("Blank") }
+    /** What a new vehicle starts with, in swiping order. */
+    val starters = listOf(Page.DRIVE, Page.ENGINE, Page.FUEL, Page.TEMPS, Page.DATA)
     fun suggest(vehicle: String): Page? = if ("Ram" in vehicle && "4.7L" in vehicle) Page.RAM else null
 
-    /** A ready-made page. [supported] is what the vehicle reports, or null if that is not known yet; then nothing is left out. */
-    fun page(p: Page, supported: Set<Int>?, cat: Map<String, Sensor>): List<Widget> = when (p) {
+    /** A ready-made page. [supported] is what the vehicle reports, or null if that is not known yet; then only what most vehicles have is shown. */
+    @Synchronized fun page(p: Page, supported: Set<Int>?, cat: Map<String, Sensor>): List<Widget> = when (p) {
         Page.BLANK -> emptyList()
-        Page.BASIC -> basic().let { if (supported == null) it else fit(it, supported, cat, true) }
-        Page.TRIMS -> ram()[2].second.let { if (supported == null) it else fit(it, supported, cat) }
         Page.RAM -> ram()[0].second.let { if (supported == null) it else fit(it, supported, cat) }
         Page.O2 -> { val have = if (supported == null) emptyList() else cat.values.filter { it.isNarrowbandO2 && it.pid in supported }
             if (supported == null) ram()[1].second else stack(have.mapIndexed { i, s -> Widget(i + 1L, Kind.CHART, listOf(s.key), HIDDEN, HIDDEN, min = 0.0, max = 1.0) }) }
+        else -> flow(p, supported ?: TYPICAL, cat)
     }
 
+    /** One place on a page. The first of [options] the vehicle has, and that is not on the page yet, fills it. */
+    private class Tile(val kind: Kind, val options: List<List<String>>, /** Only sensors whose short name ends like this. */ val only: String = "", val set: (Widget) -> Widget = { it })
+    /** Rows share the height by [h], and the tiles in a row share the width. */
+    private class Row(val h: Int, vararg val tiles: Tile)
+    private fun num(vararg k: String) = Tile(Kind.DIGITAL, k.map { listOf(it) })
+    private fun dial(vararg k: String) = Tile(Kind.GAUGE, k.map { listOf(it) })
+    /** Zoomed in on where a warm engine sits: 120 to 240 °F. A colder one rests at the low end; the number is always right. */
+    private fun coolant() = Tile(Kind.GAUGE, listOf(listOf("0105"))) { it.copy(min = 440 / 9.0, max = 1040 / 9.0) }
+    private fun chart(vararg k: String, only: String = "", set: (Widget) -> Widget = { it }) = Tile(Kind.CHART, listOf(k.toList()), only, set)
+    private fun table(vararg k: String) = Tile(Kind.TABLE, listOf(k.toList()))
+    private fun trims(title: String, vararg k: String) = chart(*k) { it.copy(min = -25.0, max = 25.0, title = title, seconds = 120) }
+
+    /** The two halves of a page: one above the other upright, side by side sideways. */
+    private fun rows(p: Page): Pair<List<Row>, List<Row>> = when (p) {
+        Page.DRIVE -> listOf(Row(12, Tile(Kind.GAUGE, listOf(listOf("010D", "010C"), listOf("010D"), listOf("010C"))))) to
+            listOf(Row(6, coolant(), dial("0142", "0111"), dial("012F", "0104")), Row(6, num("calc.mpg", "calc.boost", "010B", "0110"), num("0146", "010F")))
+        Page.ENGINE -> listOf(Row(12, dial("010C"))) to
+            listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C")))
+        Page.FUEL -> listOf(Row(4, dial("012F")), Row(4, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "0144")), Row(4, table("0106", "0108", "0107", "0109"))) to
+            listOf(Row(6, trims("Short term", "0106", "0108")), Row(6, trims("Long term", "0107", "0109")))
+        Page.TEMPS -> listOf(Row(12, coolant())) to
+            listOf(Row(4, num("015C"), num("010F"), num("0146")), Row(8, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }))
+        Page.DATA -> listOf(Row(4, dial("010C"), dial("010D"), dial("0104")), Row(4, dial("0111"), dial("calc.boost", "010B", "0110"), coolant()),
+            Row(2, num("010E"), num("010F"), num("0146", "015C")), Row(2, num("0142"), num("012F"), num("calc.hp", "0144", "0133"))) to
+            listOf(Row(7, table("0106", "0108", "0107", "0109", "calc.trim1", "calc.trim2", "0114.v", "0115.v", "0116.v", "0117.v", "0118.v", "0119.v", "013C", "013D")),
+                Row(5, chart("0114.v", "0116.v", "0118.v", only = "S1") { it.copy(title = "O2", seconds = 30) }))
+        Page.PERFORMANCE -> listOf(Row(12, dial("010C"))) to
+            listOf(Row(6, dial("010D")), Row(3, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("calc.hp", "0104"), num("calc.torque", "010E")))
+        else -> emptyList<Row>() to emptyList()
+    }
+
+    /** Lays a page out for one vehicle. Whatever it does not report is left out and the rest spreads over the space, so there are never holes. */
+    private fun flow(p: Page, supported: Set<Int>, cat: Map<String, Sensor>): List<Widget> {
+        val used = mutableSetOf<String>(); var id = 0L
+        fun pick(t: Tile): Widget? {
+            val s = if (t.kind == Kind.CHART || t.kind == Kind.TABLE) t.options[0].filter { cat[it]?.availableOn(supported, cat) == true && cat.getValue(it).short.endsWith(t.only) } // A chart may repeat what a number shows.
+                else t.options.firstOrNull { o -> o.all { it !in used && cat[it]?.availableOn(supported, cat) == true } }.orEmpty()
+            if (s.isEmpty()) return null
+            if (t.kind != Kind.CHART) used += s
+            return t.set(Widget(++id, t.kind, s, HIDDEN, HIDDEN))
+        }
+        val halves = rows(p).toList().map { half -> half.mapNotNull { r -> r.tiles.mapNotNull(::pick).ifEmpty { null }?.let { r.h to it } } }.filter { it.isNotEmpty() }
+        fun place(rows: List<Pair<Int, List<Widget>>>, land: Boolean, x0: Int, cols: Int): List<Widget> {
+            val total = rows.sumOf { it.first }; val high = Grid.rows(land); var sum = 0
+            return rows.flatMap { (h, ws) -> val y = sum * high / total; sum += h; val end = sum * high / total
+                ws.mapIndexed { i, w -> val x = i * cols / ws.size; w.at(land, Cell(x0 + x, y, (i + 1) * cols / ws.size - x, end - y)) } }
+        }
+        val up = place(halves.flatten(), false, 0, Grid.cols(false)); if (halves.isEmpty()) return up
+        val wide = Grid.cols(true) / halves.size; val side = halves.flatMapIndexed { i, h -> place(h, true, i * wide, wide) }
+        return up.zip(side) { a, b -> a.copy(landscape = b.landscape) }
+    }
+
+    /** Sensors nearly every vehicle has, for pages made before the first connection. */
+    private val TYPICAL = setOf(0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x33, 0x42)
     private val COMMON = listOf("010C", "0105", "010D", "0104", "0111", "0106", "0107", "calc.trim1", "010F", "010B", "0110", "010E", "0142", "012F", "0133", "011F", "0108", "0109")
 
     /** Leaves out what the vehicle does not report, or with [swap] puts another common reading in its place. */
@@ -98,7 +153,7 @@ object Presets {
         val h = Grid.rows(false) / l.size; val cols = if (l.size > 1) 2 else 1; val rows = (l.size + cols - 1) / cols; val lh = Grid.rows(true) / rows; val lw = Grid.cols(true) / cols
         return l.mapIndexed { i, w -> w.copy(portrait = Cell(0, i * h, Grid.cols(false), h), landscape = Cell(i / rows * lw, i % rows * lh, lw, lh)) } }
 
-    /** The starting page: readings nearly every vehicle has, and no warning limits, since those depend on the vehicle. */
+    /** The single starting page up to 0.3.3. Kept so one that never met its vehicle can still be fitted. */
     @Synchronized fun basic(): List<Widget> { n = 0
         return listOf(
             w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 6, 7)), w(Kind.GAUGE, listOf("0105"), Cell(7, 0, 5, 6), Cell(6, 0, 6, 7)),

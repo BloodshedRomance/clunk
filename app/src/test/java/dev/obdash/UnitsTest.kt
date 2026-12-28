@@ -28,4 +28,11 @@ class UnitsTest {
         assertEquals("mph", Units.view(speed).unit); assertEquals(62.1371, Units.values(speed, listOf(5L to 100.0)).single().second, 1e-6)
         val mpg = cat.getValue("calc.mpg"); Units.chosen = mapOf("economy" to "L/100km"); assertEquals(listOf(2L), Units.values(mpg, listOf(1L to 0.0, 2L to 20.0)).map { it.first }); assertTrue(Units.view(mpg).let { it.max > it.min && it.max.isFinite() }); assertEquals("— L/100km", Units.text(mpg, 0.0))
     }
+
+    @Test fun dialMarksAreRoundNumbers() {
+        fun of(lo: Double, hi: Double) = dev.obdash.render.Marks.of(lo, hi, 8)!!.all.mapNotNull { it.label }
+        assertEquals(listOf("0", "20", "40", "60", "80", "100", "120"), of(0.0, 120.0)); assertEquals(listOf("0", "1", "2", "3", "4", "5", "6"), of(0.0, 6000.0))
+        assertEquals(listOf("0", "50", "100", "150", "200", "250"), of(-40.0, 270.0)); assertEquals(listOf("-10", "0", "10", "20"), dev.obdash.render.Marks.of(-15.0, 22.0, 6)!!.all.mapNotNull { it.label })
+        assertNull(dev.obdash.render.Marks.of(0.0, Double.NaN, 8)); assertNull(dev.obdash.render.Marks.of(5.0, 5.0, 8))
+    }
 }

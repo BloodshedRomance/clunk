@@ -95,7 +95,9 @@ object Sensors {
         s(0x61, "Driver demanded torque", "Torque req", "%", -10.0, 100.0) { it[0] - 125.0 },
         s(0x62, "Actual engine torque", "Torque %", "%", -10.0, 100.0, 0, Pace.FAST) { it[0] - 125.0 },
         s(0x63, "Engine reference torque", "Torque ref", "Nm", 0.0, 1000.0, 0, Pace.SLOW) { u16(it).toDouble() },
-        // These three appear only on vehicles that report fuel flow or torque themselves. Nothing here is estimated.
+        // These appear only on vehicles that report fuel flow or torque themselves. Nothing here is estimated.
+        // Below zero is vacuum, above zero is boost. Both pressures are measured.
+        Sensor("calc.boost", null, "Vacuum or boost", "Vac/boost", "kPa", -100.0, 150.0, 0, inputs = listOf("010B", "0133")),
         Sensor("calc.mpg", null, "Fuel economy now", "MPG", "mpg", 0.0, 50.0, 1, inputs = listOf("010D", "015E")),
         Sensor("calc.torque", null, "Engine torque", "Torque", "lb·ft", 0.0, 500.0, 0, inputs = listOf("0162", "0163")),
         Sensor("calc.hp", null, "Engine horsepower", "HP", "hp", 0.0, 400.0, 0, inputs = listOf("0162", "0163", "010C")),
@@ -143,6 +145,7 @@ object Sensors {
             val inputs = twoBank.getValue(key).inputs.map(get)
             if (inputs.any { it == null }) null else inputs.sumOf { it!! }
         }
+        "calc.boost" -> { val map = get("010B"); val air = get("0133"); if (map == null || air == null) null else map - air }
         "calc.mpg" -> { // At a standstill distance per fuel means nothing, so there is no value rather than a zero.
             val kmh = get("010D"); val lph = get("015E"); if (kmh == null || lph == null || lph < 0.05 || kmh < 5) null else kmh * 0.621371 / (lph * 0.264172)
         }
