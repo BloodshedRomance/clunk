@@ -175,6 +175,7 @@ class ExtrasTest {
             val th = Thread { s.accept().use { k -> val i = k.getInputStream(); while (!got.endsWith("a,b\n1,2\n")) { val c = i.read(); if (c < 0) break; got.append(c.toChar()) }; k.getOutputStream().write("HTTP/1.1 $code\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) } }.apply { start() }
             val r = runCatching { Upload.send("http://127.0.0.1:${s.localPort}/up", "f.csv", 8) { "a,b\n1,2\n".byteInputStream() } }; th.join(5000); assertEquals(code, ok, r.isSuccess); assertTrue(got.contains("X-File-Name: f.csv")) }
         assertNull(Upload.problem("http://192.168.1.2:80/x")); for (b in listOf("ftp://x/y", "192.168.1.2", "http://", "file:///etc")) assertNotNull(b, Upload.problem(b))
+        assertNull(Upload.problem("https://logs.example.com/x", false)); for (b in listOf("http://192.168.1.2:80/x", "HTTP://logs.example.com", "ftp://x/y", "https://")) assertNotNull(b, Upload.problem(b, false))
     }
 
     @Test fun reportNumbersAreRight() {

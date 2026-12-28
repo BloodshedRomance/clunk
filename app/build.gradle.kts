@@ -28,7 +28,11 @@ android {
             keyAlias = k.getProperty("keyAlias"); keyPassword = k.getProperty("keyPassword")
         } }
     }
-    buildTypes { release { signingConfig = signingConfigs.findByName("release") } }
+    buildTypes {
+        // A log server at home usually has no certificate, so the GitHub version may use plain http. The Play version may not.
+        debug { buildConfigField("boolean", "PLAIN_HTTP", "true") }
+        release { signingConfig = signingConfigs.findByName("release"); buildConfigField("boolean", "PLAIN_HTTP", "false") }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests { isIncludeAndroidResources = true } }

@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import dev.obdash.BuildConfig
 import dev.obdash.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +22,9 @@ import java.net.URI
 /** Sends finished log files to an address the person typed in. With no address nothing here ever runs. */
 object Upload {
     /** Null when usable. */
-    fun problem(url: String): String? = runCatching { URI(url) }.getOrNull().let { u ->
-        if (u == null || u.scheme?.lowercase() !in setOf("http", "https") || u.host.isNullOrBlank()) "Use an address like http://192.168.1.20:8080/upload" else null }
+    fun problem(url: String, plain: Boolean = BuildConfig.PLAIN_HTTP): String? = runCatching { URI(url) }.getOrNull().let { u -> val scheme = u?.scheme?.lowercase()
+        if (u == null || scheme !in setOf("http", "https") || u.host.isNullOrBlank()) (if (plain) "Use an address like http://192.168.1.20:8080/upload" else "Use an address like https://example.com/upload")
+        else if (scheme == "http" && !plain) "This version only sends over an encrypted connection. Use an https address." else null }
 
     /** One file as the body of a POST. Success is a 2xx answer and nothing else. */
     fun send(url: String, name: String, bytes: Long, body: () -> InputStream) {
