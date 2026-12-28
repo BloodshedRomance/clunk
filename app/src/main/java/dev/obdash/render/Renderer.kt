@@ -114,7 +114,7 @@ class Renderer(private val dp: Float) {
         p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(r, 10 * dp, 10 * dp, p)
         val ss = w.sensors.mapNotNull { f.catalog[it] }
         if (ss.isEmpty()) { fit(c, "Sensor not available", r.centerX(), r.centerY(), r.width() * .9f, 14 * dp, Colors.INK2, Paint.Align.CENTER); return }
-        when (w.kind) { Kind.DIGITAL -> digital(c, r, w, ss[0], f); Kind.GAUGE -> gauge(c, r, w, ss[0], f); Kind.CHART -> chart(c, r, w, ss, f); Kind.TABLE -> table(c, r, w, ss, f) }
+        when (w.kind) { Kind.DIGITAL -> digital(c, r, w, ss[0], f); Kind.GAUGE -> if (ss.size > 1) double(c, r, w, ss[0], ss[1], f) else gauge(c, r, w, ss[0], f); Kind.CHART -> chart(c, r, w, ss, f); Kind.TABLE -> table(c, r, w, ss, f) }
     }
 
     /** What to show for a sensor right now, and why, if it is not a fresh number. */
@@ -136,13 +136,13 @@ class Renderer(private val dp: Float) {
         return Units.format(Units.convert(v, s.unit, u), d).let { if (s.unit == "%" && s.min < 0 && it.any { c -> c in '1'..'9' } && v > 0) "+$it" else it }
     }
 
-    private fun header(c: Canvas, r: RectF, w: Widget, s: Sensor, sh: Shown, warn: Boolean, size: Float) {
+    private fun header(c: Canvas, r: RectF, w: Widget, s: Sensor, sh: Shown, warn: Boolean, size: Float, named: Boolean = true) {
         val pad = 8 * dp; val y = r.top + pad + size * .8f
         // The sensor's own label always stays visible, even under a custom title.
         val name = label(w, s).let { if (it == s.short || w.kind == Kind.CHART) it else "$it · ${s.short}" }
         val right = when { warn -> "⚠"; sh.stale && sh.value != null -> sh.note; else -> null }
         // The name gets its space first; the note is smaller and takes what is left. A bank label must never be cut to fit a note.
-        val nw = fit(c, name, r.left + pad, y, r.width() - 2 * pad - (if (warn) size * 1.3f else 0f), size, Colors.INK2, Paint.Align.LEFT)
+        val nw = if (!named) 0f else fit(c, name, r.left + pad, y, r.width() - 2 * pad - (if (warn) size * 1.3f else 0f), size, Colors.INK2, Paint.Align.LEFT)
         right?.let { fit(c, it, r.right - pad, y, r.width() - 2 * pad - nw - 4 * dp, if (warn) size else size * .72f, Colors.WARN, Paint.Align.RIGHT) }
     }
 
@@ -173,11 +173,34 @@ class Renderer(private val dp: Float) {
 
     private fun gauge(c: Canvas, r: RectF, w: Widget, s: Sensor, f: Frame) {
         val sh = shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value)
-        val hs = (r.height() * .09f).coerceIn(11 * dp, 18 * dp)
-        header(c, r, w, s, sh, warn, hs)
+        val hs = (r.height() * .09f).coerceIn(11 * dp, 18 * dp); val wide = GaugeStyle.now == GaugeStyle.MODERN && r.width() >= r.height() * 1.7f
+        // A bar has its name right beside the number instead.
+        header(c, r, w, s, sh, warn, hs, !wide)
         val top = r.top + 12 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 28 * dp) / 2, h / 1.72f)
         val d = Dial(c, w, s, sh, warn, hs, r.centerX(), top + rad + (h - rad * 1.72f) / 2, rad)
-        if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else if (r.width() >= r.height() * 1.7f) bar(d, r, top) else modern(d)
+        if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else if (wide) bar(d, r, r.top + 8 * dp) else modern(d)
+        if (warn) border(c, r)
+    }
+
+    /** Two sensors in one gauge, like speed around engine speed. The range, unit, color and limits set for it belong to the outer one. */
+    private fun double(c: Canvas, r: RectF, w: Widget, s: Sensor, s2: Sensor, f: Frame) {
+        val sh = shown(s, f); val sh2 = shown(s2, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); val hs = (r.height() * .07f).coerceIn(11 * dp, 18 * dp)
+        header(c, r, w, s, sh, warn, hs)
+        val top = r.top + 10 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.72f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.72f) / 2
+        val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape); val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
+        val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * .6f)
+        for ((d, col, big) in listOf(Triple(outer, colors[0], text1), Triple(inner, colors[1], text2))) with(d) {
+            val th = maxOf(outer.rad * if (d === outer) .09f else .05f, 3 * dp); val ls = (outer.rad * if (d === outer) .1f else .075f).coerceIn(8 * dp, 18 * dp); val line = (outer.rad * .014f).coerceIn(1 * dp, 2.5f * dp); val edge = this.rad - th - outer.rad * .02f
+            arc(this.rad, th, 0f, sweep, Colors.GRID); if (d === outer) zones(edge, 3 * dp)
+            if (big) marks?.all?.forEach { m -> val a = ang(m); ray(a, edge - outer.rad * (if (m.label != null) .05f else .025f), edge, if (m.label != null) line else line * .7f, if (m.label != null) Colors.INK else Colors.STALE)
+                m.label?.let { val k = edge - outer.rad * .07f - ls * .7f; fit(c, it, x(a, k), y(a, k) + ls * .35f, outer.rad * .3f, ls, Colors.INK, Paint.Align.CENTER) } }
+            this.sh.value?.let { v -> val zero = if (lo < 0 && hi > 0 && (this.s.unit == "%" || this.s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(v)
+                arc(this.rad, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (this.sh.stale) Colors.STALE else if (this.warn) Colors.WARN else col); ray(a, this.rad - th * 1.3f, this.rad + line, line * 2.2f, ink) }
+        }
+        outer.number(rad * .42f, rad * .66f, cy + rad * .1f)
+        fit(c, if (sh.value == null) sh.note!! else outer.u, cx, cy + rad * .22f, rad * .6f, maxOf(rad * .1f, 8 * dp), Colors.INK2, Paint.Align.CENTER)
+        text.typeface = bold; text.textAlign = Paint.Align.CENTER; text.textSize = maxOf(rad * .2f, 10 * dp); text.color = if (sh2.stale) Colors.INK2 else colors[1]; c.drawText(inner.value, cx, cy + rad * .46f, text); text.typeface = plain
+        fit(c, if (sh2.value == null) sh2.note!! else if (inner.u == outer.u || inner.u.length < 3) "${s2.short} ${inner.u}" else inner.u, cx, cy + rad * .58f, rad * .7f, maxOf(rad * .09f, 8 * dp), Colors.INK2, Paint.Align.CENTER)
         if (warn) border(c, r)
     }
 
@@ -237,9 +260,10 @@ class Renderer(private val dp: Float) {
             m.label?.let { val a = ang(m); fit(c, it, x, y0 + th + 7 * dp + ls * .85f, len / 8, ls, Colors.INK2, if (a < 1) Paint.Align.LEFT else if (a > sweep - 1) Paint.Align.RIGHT else Paint.Align.CENTER) } }
         // The number and its unit sit together in what is left above the bar.
         val room = y0 - 6 * dp - top; val size = room * .95f; val base = top + room * .5f + size * .3f; val us = size * .4f
-        text.typeface = plain; text.textSize = us; val uw = text.measureText(u) + 5 * dp
-        text.typeface = bold; text.textSize = size; text.textSize *= minOf(1f, (len - uw) / text.measureText(num(w, s, hi))); text.textAlign = Paint.Align.LEFT; val tw = text.measureText(value); val x = cx - (tw + uw) / 2
+        val name = label(w, s).uppercase() + ":"; text.typeface = plain; text.textSize = us; val uw = text.measureText(u) + 5 * dp; val nw = minOf(text.measureText(name) + 8 * dp, len * .4f)
+        text.typeface = bold; text.textSize = size; text.textSize *= minOf(1f, (len - uw - nw) / text.measureText(num(w, s, hi))); text.textAlign = Paint.Align.LEFT; val tw = text.measureText(value); val x = cx - (tw + uw + nw) / 2 + nw
         text.color = ink; c.drawText(value, x, base, text); text.typeface = plain
+        fit(c, name, x - nw, base, nw - 6 * dp, us, Colors.INK2, Paint.Align.LEFT)
         fit(c, if (sh.value == null) sh.note!! else u, x + tw + 5 * dp, base, len / 2, if (sh.value == null) hs else us, Colors.INK2, Paint.Align.LEFT)
     }
 

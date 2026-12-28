@@ -45,9 +45,9 @@ class LogPlotTest {
         core.settings.gauges("CLASSIC"); assertEquals("CLASSIC", core.settings.now.gauges); core.settings.gauges("MODERN"); assertEquals(GaugeStyle.MODERN, GaugeStyle.named("gone"))
         val cat = dev.obdash.obd.Sensors.catalog(); val live = dev.obdash.obd.LiveStore(); live.add(dev.obdash.obd.Sample("010D", 60.0, "km/h", 0))
         fun px(g: GaugeStyle, key: String, size: Int, unit: String? = null): IntArray { GaugeStyle.now = g; val cell = dev.obdash.data.Cell(0, 0, 2, 2); val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            Renderer(2f).draw(Canvas(b), android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), dev.obdash.data.Widget(1, dev.obdash.data.Kind.GAUGE, listOf(key), cell, cell, unit = unit, warnHigh = 50.0), Frame(LiveSource(live), 0, cat, true)); return IntArray(size * size).also { b.getPixels(it, 0, size, 0, 0, size, size) } }
+            Renderer(2f).draw(Canvas(b), android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), dev.obdash.data.Widget(1, dev.obdash.data.Kind.GAUGE, key.split("+"), cell, cell, unit = unit, warnHigh = 50.0), Frame(LiveSource(live), 0, cat, true)); return IntArray(size * size).also { b.getPixels(it, 0, size, 0, 0, size, size) } }
         // Big, small and tiny; with a value, without one, and in a unit with no round marks.
-        for (n in listOf(600, 200, 40)) { assertFalse(px(GaugeStyle.MODERN, "010D", n).contentEquals(px(GaugeStyle.CLASSIC, "010D", n))); for (g in GaugeStyle.entries) { px(g, "010C", n); px(g, "calc.mpg", n, "L/100km") } }
+        for (n in listOf(600, 200, 40)) { assertFalse(px(GaugeStyle.MODERN, "010D", n).contentEquals(px(GaugeStyle.CLASSIC, "010D", n))); for (g in GaugeStyle.entries) { px(g, "010C", n); px(g, "010D+010C", n); px(g, "0106+0104", n); px(g, "calc.mpg", n, "L/100km") } }
         GaugeStyle.now = GaugeStyle.MODERN
     }
     @Test fun drawsInEveryLook() {
