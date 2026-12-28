@@ -158,7 +158,9 @@ class Elm327(private val t: Transport) {
         // Readings normally take a fraction of a second, so a freeze shows long before the general limit. A bigger request
         // than it has ever answered is the likeliest cause of one, and gets the least patience.
         val (wait, late) = if (!info.isCan) 3000L to 3000L else if (pids.size > 3 && pids.size > provenBatch) 1000L to 1000L else 1500L to 2500L
-        val reply = Parser.parse(command(cmd, wait, late), info.protocol, cmd)
+        val reply = Parser.parse(command(cmd, wait, late), info.protocol, cmd).let { r ->
+            // Anything in it that was not asked for means it is an old answer, so none of it may pass for a new reading.
+            if (r is Reply.Data && r.messages.any { m -> Parser.pids(m).keys.any { it !in pids } }) Reply.Garbled(Parser.OTHER) else r }
         val out = mutableMapOf<Int, IntArray>()
         if (reply is Reply.Data) for (m in reply.messages) for ((p, d) in Parser.pids(m))
             if (p in pids && info.ecuFor(p) == m.ecu) out[p] = d
@@ -174,12 +176,20 @@ class Elm327(private val t: Transport) {
 
     private companion object { const val FIRST_PENALTY = 30; const val MAX_PENALTY = 960 }
 
+    /** Some cheap adapters repeat their last answer when the vehicle gives none. If asking again brings the same, that is what happened. */
+    private suspend fun askCodes(k: DtcKind, info: AdapterInfo): Reply {
+        suspend fun ask() = Parser.parse(command(k.mode, 8000), info.protocol, k.mode)
+        val other = Reply.Garbled(Parser.OTHER); val r = ask()
+        return if (r != other) r else ask().let { if (it == other) Reply.NoData else it }
+    }
+    private fun old(k: DtcKind) = if (k == DtcKind.PERMANENT) ", which is normal before about 2010" else ""
+
     suspend fun scanCodes(info: AdapterInfo, now: Long): CodeScan {
         val codes = mutableListOf<Dtc>(); val un = linkedMapOf<DtcKind, String>()
-        for (k in DtcKind.entries) when (val r = Parser.parse(command(k.mode, 8000), info.protocol, k.mode)) {
+        for (k in DtcKind.entries) when (val r = askCodes(k, info)) {
             is Reply.Data -> r.messages.forEach { codes += Dtcs.codes(it, k, info.isCan) }
-            Reply.NoData -> un[k] = "no answer"
-            is Reply.Rejected -> un[k] = "not supported by this vehicle"
+            Reply.NoData -> un[k] = "no answer" + old(k)
+            is Reply.Rejected -> un[k] = "not supported by this vehicle" + old(k)
             is Reply.BusError -> un[k] = "vehicle not responding"
             is Reply.Garbled -> un[k] = "unreadable reply"
         }
