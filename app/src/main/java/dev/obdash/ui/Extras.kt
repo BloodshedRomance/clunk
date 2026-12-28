@@ -144,9 +144,17 @@ fun SoundCard(core: Core) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpeedCard(core: Core) {
-    val p by core.settings.flow.collectAsStateWithLifecycle()
-    Card { Text("Polling speed", color = Ink); Text("How hard the adapter is worked. Pick a slower one if Bluetooth keeps dropping. After two quick drops in a row the app slows down by itself.", color = Ink2, fontSize = 13.sp)
+    val p by core.settings.flow.collectAsStateWithLifecycle(); val tune by core.engine.tune.collectAsStateWithLifecycle(); val top = dev.obdash.obd.Tuner().top(p.batchCap)
+    Card { Text("Polling speed", color = Ink); Text(if (p.speed == PollSpeed.AUTO) "Starts easy, speeds up while the adapter keeps up, and backs off at the first trouble. Now at step ${minOf(tune.level, top) + 1} of ${top + 1}." else "Fixed. After two quick drops in a row the app slows down by itself.", color = Ink2, fontSize = 13.sp)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) { PollSpeed.entries.forEachIndexed { i, s -> SegmentedButton(p.speed == s, { core.settings.speed(s) }, SegmentedButtonDefaults.itemShape(i, PollSpeed.entries.size), icon = {}) { Text(s.label) } } } }
+}
+
+/** Tells a bad adapter from a bad app. */
+@Composable
+fun AdapterHealthCard(core: Core) {
+    val s by core.engine.stats.collectAsStateWithLifecycle(); val v = s.verdict; val bad = v != dev.obdash.obd.AdapterStats.Verdict.GOOD && v != dev.obdash.obd.AdapterStats.Verdict.UNKNOWN
+    Card { Text("Adapter health", color = Ink); Text(v.text, color = if (bad) Warn else Ink2, fontSize = 13.sp); Text(s.counts, color = Ink2, fontSize = 13.sp)
+        if (s.requests > 0) TextButton({ core.startOver() }) { Text("Start over") } }
 }
 
 /** Shows Download/CLUNK in the phone's file app. Returns why not, or null. */

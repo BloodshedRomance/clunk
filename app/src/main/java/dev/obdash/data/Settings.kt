@@ -13,12 +13,14 @@ data class Prefs(
     /** Minutes per data log file; 0 is off. */
     val dataLog: Int = 0, val sound: Boolean = true, val gps: Boolean = false, val look: String = "DARK", val custom: List<dev.obdash.obd.CustomSensor> = emptyList(),
     val uploadUrl: String = "", val uploadWifi: Boolean = true, val uploadNote: String = "",
-    val speed: dev.obdash.obd.PollSpeed = dev.obdash.obd.PollSpeed.NORMAL,
+    val speed: dev.obdash.obd.PollSpeed = dev.obdash.obd.PollSpeed.AUTO,
     /** A built-in tone's name or the address of a sound on the phone, and its volume in percent. */
     val warnSound: String = "BEEPS", val warnVolume: Int = 50,
     /** Learned per adapter: the most sensors it takes in one request. */
     val batchCap: Int = 6,
 )
+
+private val LEARNED = listOf("speed", "batchCap", "tune", "stats")
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
 class Settings(c: Context) {
@@ -33,11 +35,16 @@ class Settings(c: Context) {
         p.getInt("dataLog", 0), p.getBoolean("sound", true), p.getBoolean("gps", false), p.getString("look", null) ?: "DARK",
         runCatching { json.decodeFromString<List<dev.obdash.obd.CustomSensor>>(p.getString("custom", null) ?: "[]") }.getOrDefault(emptyList()),
         p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
-        dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.NORMAL,
+        dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.AUTO,
         p.getString("warnSound", null) ?: "BEEPS", p.getInt("warnVolume", 50), p.getInt("batchCap", 6),
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
-    fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol"); if (a.address != now.adapter?.address) { remove("speed"); remove("batchCap") } }
+    fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol"); if (a.address != now.adapter?.address) { for (k in LEARNED) remove(k) } }
+    /** What was learned about this adapter. Kept out of [Prefs] because it changes constantly and no screen reads it from there. */
+    fun tune(): dev.obdash.obd.Tune = runCatching { json.decodeFromString<dev.obdash.obd.Tune>(p.getString("tune", null)!!) }.getOrDefault(dev.obdash.obd.Tune())
+    fun stats(): dev.obdash.obd.AdapterStats = runCatching { json.decodeFromString<dev.obdash.obd.AdapterStats>(p.getString("stats", null)!!) }.getOrDefault(dev.obdash.obd.AdapterStats())
+    fun learned(t: dev.obdash.obd.Tune, s: dev.obdash.obd.AdapterStats) = p.edit { putString("tune", json.encodeToString(t)); putString("stats", json.encodeToString(s)) }
+    fun forgetLearned() = put { remove("tune"); remove("stats"); remove("batchCap") }
     fun addressType(k: Int) { if (now.adapter?.addressType != k) put { putInt("addrType", k) } }
     fun protocol(c: Char) { if (now.protocol != c) put { putString("protocol", c.toString()) } }
     fun dashboard(id: Long) { if (now.lastDashboard != id) put { putLong("dash", id) } }

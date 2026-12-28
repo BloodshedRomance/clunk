@@ -146,13 +146,18 @@ class Core(private val app: Application) {
     private suspend fun connect() = lock.withLock {
         recorder.demo = _demo.value
         if (engine.running) return@withLock
+        if (_demo.value) engine.remember(dev.obdash.obd.Tune(), dev.obdash.obd.AdapterStats()) else engine.remember(settings.tune(), settings.stats())
         if (!_demo.value) recorder.recover()
         engine.savedProtocol = if (_demo.value) null else settings.now.protocol
         if (_demo.value) { val sim = SimAdapter(clock); engine.start { sim } }
         else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
     }
 
-    private suspend fun disconnect() = lock.withLock { engine.stop() }
+    private suspend fun disconnect() = lock.withLock { val was = engine.running; engine.stop(); if (was) keepLearned(0) }
+    private var learnedAt = 0L
+    private fun keepLearned(every: Long) { val now = clock(); if (!_demo.value && now - learnedAt >= every) { learnedAt = now; settings.learned(engine.tune.value, engine.stats.value) } }
+    /** Forgets what was learned about the adapter, for one that was reseated or replaced by a twin. */
+    fun startOver() { engine.remember(dev.obdash.obd.Tune(), dev.obdash.obd.AdapterStats()); if (!_demo.value) settings.forgetLearned() else engine.batchCap = 6 }
 
     /** Frees the adapter so setup can talk to it. */
     suspend fun release() { recorder.stop(false); disconnect() }
@@ -192,7 +197,7 @@ class Core(private val app: Application) {
 
     private var filing: kotlinx.coroutines.Job? = null
     private suspend fun tick() {
-        recorder.tick(); gps.set(settings.now.gps)
+        recorder.tick(); gps.set(settings.now.gps); if (engine.running) keepLearned(15_000)
         // On its own, so that writing a long file never holds up the readings.
         if (filing?.isActive != true) filing = scope.launch { if (dataLog.tick(clock()) > 0) upload() }
     }
