@@ -87,7 +87,6 @@ fun LogViewerScreen(core: Core, asked: Long, report: (Long) -> Unit, back: () ->
     Box { TextButton({ open = true }) { Text((l.firstOrNull { it.id == now }?.let(::name) ?: "Recordings") + " ▾") }
         DropdownMenu(open, { open = false }) { l.take(30).forEach { s -> DropdownMenuItem({ Column { Text(name(s)); Text(listOfNotNull(LogData.clock(s.lastT ?: 0) + " long", s.vehicle.ifEmpty { null }).joinToString(" · "), color = Ink2, fontSize = 12.sp) } }, { open = false; set(s.id) }) } } } }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.Viewer(core: Core, d: LogData, place: LongArray?, moved: (Stretch, Long) -> Unit) {
     val dens = LocalDensity.current.density; val plot = remember(dens) { LogPlot(dens) }; val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -115,15 +114,17 @@ private fun ColumnScope.Viewer(core: Core, d: LogData, place: LongArray?, moved:
         }) { val s = view; val at = cursor; val l = lines; val f = focus; drawIntoCanvas { plot.draw(it.nativeCanvas, size.width, size.height, d, l, f, s.from, s.to, at) } }
     }
     // What the lines read at the cursor, together, wherever the list is scrolled to.
-    val readout: @Composable () -> Unit = { lines.forEach { (k, slot) -> d.track(k)?.let { t ->
-            Row(Modifier.clip(RoundedCornerShape(6.dp)).background(if (k == focus) Tile else Color.Transparent).clickable { focus = k }.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Each has a fixed place, so nothing moves when a number gets longer.
+    val reading: @Composable (Pair<String, Int>, Modifier) -> Unit = { (k, slot), m -> d.track(k)?.let { t ->
+            Row(m.clip(RoundedCornerShape(6.dp)).background(if (k == focus) Tile else Color.Transparent).clickable { focus = k }.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp, 4.dp).background(Color(LogPlot.color(slot)), RoundedCornerShape(2.dp))); Text(" ${t.sensor.short} ", color = Ink2, fontSize = 13.sp)
-                Text(t.at(cursor)?.let { "${Units.format(it, t.sensor.decimals)} ${t.sensor.unit}" } ?: "—", color = Ink, fontSize = 13.sp) } } } }
+                Text(t.at(cursor)?.let { "${Units.format(it, t.sensor.decimals)} ${t.sensor.unit}" } ?: "—", color = Ink, fontSize = 13.sp, maxLines = 1) } } }
     val controls: @Composable () -> Unit = {
-        if (!land) FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { readout() }
+        if (!land) BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) { val across = (maxWidth / 180.dp).toInt().coerceIn(2, 4)
+            Column { lines.chunked(across).forEach { l -> Row { l.forEach { reading(it, Modifier.weight(1f)) }; repeat(across - l.size) { Spacer(Modifier.weight(1f)) } } } } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("At " + LogData.clock(cursor), color = Ink, modifier = if (land) Modifier.padding(end = 8.dp) else Modifier.weight(1f))
-            if (land) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) { readout() }
+            if (land) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) { lines.forEach { reading(it, Modifier.width(150.dp)) } }
             fun zoom(by: Float) { view = view.change(if (cursor in view.from..view.to) cursor else (view.from + view.to) / 2, by, 0, d.length) }
             TextButton({ zoom(0.5f) }, enabled = view.span < d.length) { Text("−", fontSize = 20.sp, modifier = Modifier.semantics { contentDescription = "Zoom out" }) }
             TextButton({ zoom(2f) }, enabled = view.span > 2000) { Text("+", fontSize = 20.sp, modifier = Modifier.semantics { contentDescription = "Zoom in" }) }
