@@ -8,7 +8,7 @@ Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suc
 
 An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters. Free, no ads, no accounts, works offline.
 
-**Status: early.** Developed on a 2007 Ram 1500 4.7L with cheap ELM327 adapters, and tested on an emulated phone against simulated vehicles. No other vehicle has been tried yet. Built with [Claude Code](https://claude.com/claude-code).
+**Status: alpha.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. No other vehicle has been tried yet, so expect some rough edges. Built with [Claude Code](https://claude.com/claude-code).
 
 ## What it does
 - Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock. Start with a general page that adapts to your vehicle, and add ready-made ones for fuel trims, O2 sensors or a Ram 4.7L.
