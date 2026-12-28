@@ -1,0 +1,139 @@
+package dev.obdash
+
+import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.SystemClock
+import android.util.Log
+import dev.obdash.bt.Bt
+import dev.obdash.data.Dashboard
+import dev.obdash.data.Db
+import dev.obdash.data.Presets
+import dev.obdash.data.Recorder
+import dev.obdash.data.ScanRow
+import dev.obdash.data.Export
+import dev.obdash.data.Settings
+import dev.obdash.obd.BlockedException
+import dev.obdash.obd.CodeScan
+import dev.obdash.obd.Engine
+import dev.obdash.obd.EngineEvent
+import dev.obdash.obd.Link
+import dev.obdash.obd.Sensors
+import dev.obdash.obd.SimAdapter
+import dev.obdash.service.ObdService
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class App : Application() {
+    lateinit var core: Core; private set
+    override fun onCreate() { super.onCreate(); core = Core(this) }
+}
+
+val Context.core get() = (applicationContext as App).core
+
+/** The one shared connection, recorder and store behind the phone screens, the car screen and the notification. */
+class Core(private val app: Application) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e("ObdDash", "background task failed", e) })
+    val clock = { SystemClock.elapsedRealtime() }
+    val settings = Settings(app)
+    val dao = Db.open(app).dao()
+    val engine = Engine(scope, clock)
+    val recorder = Recorder(dao, clock) { System.currentTimeMillis() }
+    private val _demo = MutableStateFlow(false)
+    /** True only after someone chooses demo mode, and only until the app closes. */
+    val demo: StateFlow<Boolean> = _demo
+
+    private val users = MutableStateFlow<Set<String>>(emptySet())
+    private val lock = Mutex()
+    private var idleSince = 0L
+
+    init {
+        scope.launch {
+            if (dao.dashboardsNow().isEmpty()) dao.addAll(Presets.ram().mapIndexed { i, (n, w) -> Dashboard.of(n, i, w) })
+        }
+        scope.launch { settings.flow.collect { recorder.autoLog = it.autoLog; recorder.keys = it.logged; logTargets() } }
+        scope.launch { recorder.current.collect { logTargets() } }
+        scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); recorder.on(ev) } }
+        app.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) engine.retryNow() }
+        }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+    }
+
+    /** Logged sensors are only asked for while recording; automatic logging needs engine speed to spot a trip. */
+    private fun logTargets() {
+        engine.logged = when { recorder.current.value != null -> settings.now.logged + "010C"; settings.now.autoLog -> setOf("010C"); else -> emptySet() }
+    }
+
+    fun catalog() = Sensors.catalog(engine.info.value?.fourBanks == true)
+
+    /** A screen that shows readings came up. Starts the background connection, which outlives the screen while needed. */
+    fun attach(who: String) {
+        users.value += who
+        if (settings.now.adapter != null || _demo.value) ensureRunning()
+    }
+
+    private var keeper: kotlinx.coroutines.Job? = null
+    val alive get() = keeper?.isActive == true
+
+    /**
+     * Connects and stays connected while anything needs it. The service only keeps the process from being
+     * killed meanwhile; without the Bluetooth permission Android will not allow it, and the screen says why.
+     */
+    @Synchronized fun ensureRunning(startService: Boolean = true) {
+        if (!alive) keeper = scope.launch { connect(); while (stillNeeded()) { tick(); delay(1000) }; disconnect() }
+        if (startService && Bt.hasPermission(app)) ObdService.start(app)
+    }
+    fun detach(who: String) { users.value -= who; engine.show(who, emptySet()) }
+
+    private suspend fun connect() = lock.withLock {
+        recorder.demo = _demo.value
+        if (engine.running) return@withLock
+        if (!_demo.value) recorder.recover()
+        engine.savedProtocol = if (_demo.value) null else settings.now.protocol
+        if (_demo.value) { val sim = SimAdapter(clock); engine.start { sim } }
+        else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio) }
+    }
+
+    private suspend fun disconnect() = lock.withLock { engine.stop() }
+
+    /** Frees the adapter so setup can talk to it. */
+    suspend fun release() { recorder.stop(); disconnect() }
+    fun useAdapter() { scope.launch { restart(false) } }
+    fun setDemo(on: Boolean) { scope.launch { restart(on) } }
+    private suspend fun restart(demoOn: Boolean) {
+        recorder.stop(); disconnect(); engine.live.clear(); _demo.value = demoOn
+        if (demoOn || settings.now.adapter != null) { connect(); ensureRunning() }
+    }
+
+    fun toggleRecording() { scope.launch { if (recorder.current.value != null) recorder.stop() else recorder.start() } }
+
+    /** True while the background connection still has a reason to exist. Checked once a second by the service. */
+    private fun stillNeeded(): Boolean {
+        val now = clock()
+        val busy = users.value.isNotEmpty() || recorder.current.value != null || (settings.now.autoLog && engine.link.value is Link.Connected && !_demo.value)
+        if (busy) { idleSince = now; return true }
+        if (idleSince == 0L) idleSince = now
+        // With automatic logging on, wait longer: the phone may be pocketed before the engine starts.
+        return now - idleSince < if (settings.now.autoLog && !_demo.value) 10 * 60_000L else 60_000L
+    }
+
+    suspend fun scan(): Pair<CodeScan, String> {
+        val c = engine.scanCodes(); val i = engine.info.value
+        val text = Export.report(c, _demo.value, i?.let { "${it.id}, ${it.protocolName}" })
+        dao.add(ScanRow(takenAt = c.takenAt, demo = _demo.value, body = text)); return c to text
+    }
+
+    private suspend fun tick() = recorder.tick()
+    fun launch(b: suspend () -> Unit) = scope.launch { b() }
+}

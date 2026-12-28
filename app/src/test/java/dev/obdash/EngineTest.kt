@@ -1,0 +1,93 @@
+package dev.obdash
+
+import dev.obdash.obd.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EngineTest {
+    private class Rig(s: TestScope, make: (() -> Long) -> SimAdapter) {
+        val clock = { s.testScheduler.currentTime }; val sim = make(clock); val e = Engine(s.backgroundScope, clock); val ev = mutableListOf<EngineEvent>()
+        init { s.backgroundScope.launch { e.events.collect { ev += it } } }
+        fun samples(k: String) = ev.filterIsInstance<EngineEvent.Reading>().map { it.sample }.filter { it.key == k }
+    }
+    private val ram = setOf("010C", "0105", "0104", "0106", "0107", "0114.v", "0118.v", "calc.trim1", "013C")
+
+    @Test fun connectsDiscoversAndReads() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        val i = (r.e.link.value as Link.Connected).info
+        assertEquals('6', i.protocol); assertTrue(0x3C in i.supported && 0x52 !in i.supported && 0x20 !in i.supported)
+        for (k in ram) assertTrue(k, r.samples(k).isNotEmpty())
+        assertTrue(r.samples("010C").size > 3 * r.samples("0105").size)
+        assertTrue("batches PIDs", r.sim.sent.any { it.startsWith("01") && it.length > 6 })
+        assertTrue(r.sim.sent.filter { it.isNotEmpty() }.all(ReadOnly::allows))
+        val t = r.e.live; assertEquals(t.series("0106")!!.lastValue()!!.second + t.series("0107")!!.lastValue()!!.second, t.series("calc.trim1")!!.lastValue()!!.second, 8.0)
+    }
+    @Test fun olderProtocolsReadOneAtATime() = runTest {
+        for (p in "1235") { val r = Rig(this) { SimAdapter(it, protocol = p) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+            assertTrue("$p", r.e.link.value is Link.Connected); assertTrue("$p", r.samples("0114.v").isNotEmpty()); assertTrue(r.sim.sent.none { it.startsWith("01") && it.length > 5 }); r.e.stop() }
+    }
+    @Test fun fallsBackWhenBatchesFail() = runTest {
+        val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(8000)
+        for (k in ram) assertTrue(k, r.samples(k).isNotEmpty())
+    }
+    @Test fun believesTheEngineComputer() = runTest {
+        val r = Rig(this) { SimAdapter(it, twoModules = true) }; r.e.show("p", setOf("010C")); r.e.start { r.sim }; advanceTimeBy(4000)
+        assertTrue(r.samples("010C").isNotEmpty()); assertTrue(r.samples("010C").all { it.value < 5000 })
+    }
+    @Test fun unwantedAndUnsupportedAreNotAsked() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", setOf("0105", "0152")); r.e.start { r.sim }; advanceTimeBy(8000)
+        assertTrue(r.samples("010C").isEmpty()); assertTrue(r.samples("0152").isEmpty()); assertTrue(r.samples("0105").size in 4..8)
+        r.e.logged = setOf("010C"); advanceTimeBy(2000); assertTrue(r.samples("010C").isNotEmpty())
+    }
+    @Test fun reconnectsAfterADrop() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        r.sim.drop(); advanceTimeBy(20_000); assertTrue(r.e.link.value is Link.Waiting || r.e.link.value is Link.Connecting)
+        val n = r.samples("010C").size; val last = r.e.live.series("010C")!!.lastValue()!!
+        advanceTimeBy(20_000); assertEquals("no readings invented while down", n, r.samples("010C").size); assertEquals(last, r.e.live.series("010C")!!.lastValue())
+        r.sim.linkUp = true; advanceTimeBy(20_000)
+        assertTrue(r.e.link.value is Link.Connected); assertTrue(r.samples("010C").size > n)
+        assertEquals(1, r.ev.filterIsInstance<EngineEvent.Down>().size); assertEquals(2, r.ev.filterIsInstance<EngineEvent.Up>().size)
+        assertTrue("gap marked", r.e.live.series("010C")!!.window(0, Long.MAX_VALUE).any { it.second.isNaN() })
+    }
+    @Test fun retryNowSkipsTheWait() = runTest {
+        val r = Rig(this) { SimAdapter(it, linkUp = false) }; r.e.start { r.sim }; advanceTimeBy(60_000)
+        r.sim.linkUp = true; while (r.e.link.value !is Link.Waiting) advanceTimeBy(100); r.e.retryNow(); advanceTimeBy(1500); assertTrue(r.e.link.value is Link.Connected)
+    }
+    @Test fun ignitionOffThenOn() = runTest {
+        val r = Rig(this) { SimAdapter(it, ignition = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)
+        assertEquals(12.4, (r.e.link.value as Link.NoVehicle).volts!!, 0.0)
+        r.sim.ignition = true; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected)
+        r.sim.ignition = false; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.NoVehicle)
+    }
+    @Test fun adapterThatStopsAnsweringIsDropped() = runTest {
+        val r = Rig(this) { SimAdapter(it, latencyMs = 25) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)
+        r.sim.linkUp = false; advanceTimeBy(4600); assertFalse(r.e.link.value is Link.Connected)
+    }
+    @Test fun notAnElm() = runTest {
+        val r = Rig(this) { SimAdapter(it, identity = "HELLO") }; r.e.start { r.sim }; advanceTimeBy(500)
+        assertTrue((r.e.link.value as Link.Waiting).why.contains("ELM327")); assertTrue(r.sim.sent.none { it == "0100" })
+    }
+    @Test fun garbageNeverBecomesAReading() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(3000)
+        r.sim.override = { if (it.startsWith("01")) listOf("7E804410C", "BUFFER FULL", "7E8100A410CFFFF0444", "<RX ERROR")[(it.length + r.sim.sent.size) % 4] else null }
+        val n = r.ev.count { it is EngineEvent.Reading }; advanceTimeBy(300); assertEquals(n, r.ev.count { it is EngineEvent.Reading })
+    }
+    @Test fun codeScan() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(3000)
+        val c = r.e.scanCodes()
+        assertEquals(listOf("P0430" to DtcKind.STORED, "P0300" to DtcKind.PENDING), c.codes.map { it.code to it.kind })
+        assertTrue(DtcKind.PERMANENT in c.unanswered)
+        val f = c.freezeFrames.single(); assertEquals("P0430", f.code); assertEquals(2180.0, f.values.first { it.first.key == "010C" }.second, 0.0)
+        assertTrue(r.sim.sent.none { it == "04" }); val n = r.samples("010C").size; advanceTimeBy(1000); assertTrue(r.samples("010C").size > n)
+    }
+    @Test fun codeScanWhileDisconnectedFails() = runTest {
+        val r = Rig(this) { SimAdapter(it, linkUp = false) }; r.e.start { r.sim }; advanceTimeBy(500)
+        assertTrue(runCatching { r.e.scanCodes() }.isFailure)
+    }
+}

@@ -1,0 +1,114 @@
+package dev.obdash.car
+
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import androidx.car.app.AppManager
+import androidx.car.app.CarAppService
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.Session
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.validation.HostValidator
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import dev.obdash.core
+import dev.obdash.data.Dashboard
+import dev.obdash.data.Presets
+import dev.obdash.data.Widget
+import dev.obdash.obd.Link
+import dev.obdash.render.Colors
+import dev.obdash.render.Frame
+import dev.obdash.render.LiveSource
+import dev.obdash.render.Renderer
+import dev.obdash.ui.linkText
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Android Auto entry point. Shows the same saved dashboards as the phone, drawn by the same code. */
+class DashCarService : CarAppService() {
+    override fun createHostValidator(): HostValidator =
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        else HostValidator.Builder(applicationContext).addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample).build()
+    override fun onCreateSession() = object : Session() { override fun onCreateScreen(i: Intent): Screen = DashScreen(carContext) }
+}
+
+class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleObserver {
+    private val core = c.core
+    private var pages: List<Pair<Dashboard, List<Widget>>> = emptyList()
+    private var index = 0
+    private var surface: SurfaceContainer? = null
+    private var area: Rect? = null
+    private var top = ""
+
+    init { lifecycle.addObserver(this) }
+
+    override fun onCreate(owner: LifecycleOwner) {
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
+        lifecycleScope.launch {
+            core.dao.dashboards().collect { l ->
+                pages = l.map { it to it.parsed() }
+                if (top.isEmpty()) index = pages.indexOfFirst { it.first.id == core.settings.now.lastDashboard }.coerceAtLeast(0)
+                index = index.coerceIn(0, maxOf(0, pages.size - 1)); refresh()
+            }
+        }
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        core.attach("car"); refresh()
+        lifecycleScope.launch { while (isActive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { draw(); buttons(); delay(100) } }
+    }
+    override fun onStop(owner: LifecycleOwner) = core.detach("car")
+
+    /** Rebuilding the template is rate limited by the car, so only do it when a button would actually change. */
+    private fun buttons() { val t = "${pages.getOrNull(index)?.first?.id}${core.recorder.current.value != null}"; if (t != top) { top = t; invalidate() } }
+
+    private fun refresh() { core.engine.show("car", pages.getOrNull(index)?.second.orEmpty().filter { it.landscape != Presets.HIDDEN }.flatMap { it.sensors }.toSet()) }
+
+    private fun turn(by: Int) { if (pages.isNotEmpty()) { index = Math.floorMod(index + by, pages.size); refresh(); draw(); buttons() } }
+
+    override fun onGetTemplate(): Template {
+        val rec = core.recorder.current.value != null
+        return NavigationTemplate.Builder().setBackgroundColor(androidx.car.app.model.CarColor.SECONDARY).setActionStrip(ActionStrip.Builder()
+            .addAction(Action.Builder().setTitle("Previous").setOnClickListener { turn(-1) }.build())
+            .addAction(Action.Builder().setTitle("Next").setOnClickListener { turn(1) }.build())
+            .addAction(Action.Builder().setTitle(if (rec) "Stop" else "Record").setOnClickListener { core.toggleRecording() }.build()).build()).build()
+    }
+
+    override fun onSurfaceAvailable(c: SurfaceContainer) { surface = c; draw() }
+    override fun onSurfaceDestroyed(c: SurfaceContainer) { surface = null }
+    override fun onVisibleAreaChanged(r: Rect) { area = r; draw() }
+    override fun onStableAreaChanged(r: Rect) { if (area == null) area = r }
+    override fun onScroll(dx: Float, dy: Float) {}
+    override fun onFling(vx: Float, vy: Float) { if (Math.abs(vx) > Math.abs(vy)) turn(if (vx < 0) 1 else -1) }
+
+    private fun draw() {
+        val s = surface ?: return; val x = s.surface ?: return; if (!x.isValid) return
+        val c = try { x.lockCanvas(null) } catch (e: Exception) { return }
+        try { paint(c, area?.takeIf { !it.isEmpty }?.let { RectF(it) } ?: RectF(0f, 0f, c.width.toFloat(), c.height.toFloat()), s.dpi / 160f) } finally { runCatching { x.unlockCanvasAndPost(c) } }
+    }
+
+    fun paint(c: Canvas, r: RectF, dp: Float) {
+        c.drawColor(Colors.PAGE); val page = pages.getOrNull(index)
+        val link = core.engine.link.value; val on = link is Link.Connected
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15 * dp; color = if (on && !core.demo.value) Colors.INK2 else Colors.WARN }
+        val status = (if (core.demo.value) "DEMO DATA · " else "") + (page?.first?.name ?: "No dashboards") + " · " + (if (core.settings.now.adapter == null && !core.demo.value) "Choose an adapter on the phone" else linkText(link, core.clock()))
+        c.drawText(status, r.left + 8 * dp, r.top + 18 * dp, p)
+        if (core.recorder.current.value != null) { p.color = Color.RED; c.drawCircle(r.right - 16 * dp, r.top + 13 * dp, 6 * dp, p) }
+        page ?: return
+        val g = RectF(r.left + 4 * dp, r.top + 26 * dp, r.right - 4 * dp, r.bottom - 4 * dp)
+        val f = Frame(LiveSource(core.engine.live), core.clock(), core.catalog(), on, core.engine.info.value?.supported)
+        dev.obdash.render.drawPage(c, g, page.second, true, Renderer(dp), f, 2 * dp)
+    }
+}

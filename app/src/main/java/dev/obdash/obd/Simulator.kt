@@ -1,0 +1,130 @@
+package dev.obdash.obd
+
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import java.io.IOException
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+/**
+ * A pretend ELM327 on a pretend 2007 Ram 4.7L. Used by the tests, and by demo mode, which is only ever
+ * entered on purpose and is labelled on every screen. It answers in the adapter's real text format so the
+ * whole path is exercised, not just the display.
+ */
+class SimAdapter(
+    private val clock: () -> Long,
+    private val latencyMs: Long = 25,
+    val protocol: Char = '6',
+    private val twoModules: Boolean = false,
+    private val multi: Boolean = true,
+    @Volatile var ignition: Boolean = true,
+    @Volatile var linkUp: Boolean = true,
+    private val identity: String = "ELM327 v1.5",
+) : Transport {
+    override val label = "Demo"
+    override var incoming = Channel<String>(Channel.UNLIMITED)
+    val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
+    /** Test hook: return raw text to replace a reply, or null for the normal one. */
+    @Volatile var override: ((String) -> String?)? = null
+    private val t0 = clock()
+    private var echo = true
+
+    private val pids = listOf(0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x13, 0x14, 0x15,
+        0x18, 0x19, 0x1C, 0x1F, 0x20, 0x21, 0x2F, 0x31, 0x33, 0x3C, 0x3D, 0x40, 0x42)
+
+    override suspend fun open() { if (!linkUp) throw IOException("Simulated adapter is off"); incoming = Channel(Channel.UNLIMITED); echo = true }
+    override fun close() { incoming.close() }
+    fun drop() { linkUp = false; incoming.close(LinkLost("Simulated link drop")) }
+
+    override suspend fun send(text: String) {
+        if (!linkUp) throw LinkLost("Simulated link drop")
+        val cmd = text.trim(); sent += cmd
+        delay(latencyMs)
+        val body = override?.invoke(cmd) ?: answer(cmd)
+        if (linkUp) incoming.trySend((if (echo && cmd.isNotEmpty()) "$cmd\r" else "") + body + "\r\r>")
+        if (cmd == "ATE0") echo = false
+    }
+
+    private fun answer(c: String): String = when {
+        c.isEmpty() -> ""
+        c == "ATZ" || c == "ATI" -> identity
+        c == "ATDPN" -> "A$protocol"
+        c == "ATRV" -> if (ignition) "14.1V" else "12.4V"
+        c.startsWith("AT") -> "OK"
+        !ignition -> if (protocol in "6789") "SEARCHING...\rUNABLE TO CONNECT" else "BUS INIT: ...ERROR"
+        c.startsWith("01") -> live(c)
+        c == "03" -> frame("7E8", if (protocol in "6789") intArrayOf(0x43, 1, 0x04, 0x30) else intArrayOf(0x43, 0x04, 0x30, 0, 0, 0, 0))
+        c == "07" -> frame("7E8", if (protocol in "6789") intArrayOf(0x47, 1, 0x03, 0x00) else intArrayOf(0x47, 0x03, 0x00, 0, 0, 0, 0))
+        c == "0A" -> "NO DATA"
+        c.startsWith("02") -> freeze(c.substring(2, 4).toInt(16))
+        else -> "?"
+    }
+
+    private fun live(c: String): String {
+        val body = c.drop(2).let { if (it.length % 2 == 1) it.dropLast(1) else it }
+        val ask = body.chunked(2).map { it.toInt(16) }
+        if (ask.size > 1 && !multi) return "NO DATA"
+        val data = ask.mapNotNull { p -> value(p)?.let { intArrayOf(p) + it } }
+        if (data.isEmpty()) return "NO DATA"
+        var s = frame("7E8", data.fold(intArrayOf(0x41)) { a, b -> a + b })
+        // A second module that also reports engine speed, slightly differently.
+        if (twoModules && ask == listOf(0)) s += "\r" + frame("7E9", intArrayOf(0x41, 0, 0, 0x10, 0, 0))
+        if (twoModules && 0x0C in ask) s = frame("7E9", intArrayOf(0x41, 0x0C, 0xFF, 0xFF)) + "\r" + s
+        return s
+    }
+
+    private fun freeze(p: Int): String {
+        val d = when (p) {
+            0x00 -> bitmap(0, listOf(2, 4, 5, 6, 7, 8, 9, 0x0C, 0x0D)); 0x02 -> intArrayOf(0x04, 0x30)
+            0x04 -> intArrayOf(0x40); 0x05 -> intArrayOf(133); 0x06 -> intArrayOf(126); 0x07 -> intArrayOf(141); 0x08 -> intArrayOf(131); 0x09 -> intArrayOf(137)
+            0x0C -> intArrayOf(0x22, 0x10); 0x0D -> intArrayOf(88); else -> return "NO DATA"
+        }
+        return frame("7E8", intArrayOf(0x42, p, 0) + d)
+    }
+
+    private fun bitmap(base: Int, have: List<Int>) = IntArray(4).also { b ->
+        for (p in have) { val i = p - base - 1; if (i in 0..31) b[i / 8] = b[i / 8] or (0x80 shr (i % 8)) }
+    }
+
+    fun value(p: Int): IntArray? {
+        if (p !in pids && p != 0) return null
+        val t = (clock() - t0) / 1000.0
+        val drive = (sin(2 * PI * t / 47) + 0.4 * sin(2 * PI * t / 13)).coerceAtLeast(0.0) / 1.4
+        fun w(per: Double, amp: Double, ph: Double = 0.0) = amp * sin(2 * PI * t / per + ph)
+        fun b(x: Double) = intArrayOf(x.toInt().coerceIn(0, 255))
+        fun u(x: Double) = x.toInt().coerceIn(0, 65535).let { intArrayOf(it shr 8, it and 255) }
+        fun tr(pct: Double) = b((pct + 100) * 1.28 + 0.5)
+        return when (p) {
+            0x00, 0x20, 0x40 -> bitmap(p, pids)
+            0x01 -> intArrayOf(0x81, 0x07, 0x65, 0x04); 0x03 -> intArrayOf(2, 2)
+            0x04 -> b((22 + 60 * drive + w(1.7, 2.0)) * 2.55)
+            0x05 -> b(40 + 94 - 60 * exp(-t / 90) + w(30.0, 1.0))
+            0x06 -> tr(w(2.3, 3.5)); 0x07 -> tr(9 - 6 * drive); 0x08 -> tr(w(2.9, 3.0, 1.0)); 0x09 -> tr(5 - 4 * drive)
+            0x0B -> b(35 + 55 * drive); 0x0C -> u((670 + 2600 * drive + w(0.9, 12.0)) * 4); 0x0D -> b(95 * drive)
+            0x0E -> b((14 + 18 * drive + 64) * 2); 0x0F -> b(56.0); 0x11 -> b((15 + 45 * drive) * 2.55)
+            0x13 -> intArrayOf(0x33)
+            0x14 -> intArrayOf(((0.45 + w(1.3, 0.38)) * 200).toInt(), 0x80)
+            0x15 -> intArrayOf(((0.66 + w(17.0, 0.05)) * 200).toInt(), 0xFF)
+            0x18 -> intArrayOf(((0.45 + w(1.5, 0.36, 2.0)) * 200).toInt(), 0x80)
+            0x19 -> intArrayOf(((0.40 + w(1.9, 0.27, 1.0)) * 200).toInt(), 0xFF)
+            0x1C -> intArrayOf(3); 0x1F -> u(t); 0x21 -> u(12.0); 0x2F -> b(150.0); 0x31 -> u(400.0); 0x33 -> b(99.0)
+            0x3C -> u((480 + 380 * drive + 40) * 10); 0x3D -> u((470 + 390 * drive + 40) * 10); 0x42 -> u(14100 + w(5.0, 60.0))
+            else -> null
+        }
+    }
+
+    /** Formats a message the way ELM327 prints it with headers on and spaces off. */
+    fun frame(ecu: String, d: IntArray): String {
+        fun h(x: IntArray) = x.joinToString("") { "%02X".format(it) }
+        if (protocol !in "6789") {
+            val b = intArrayOf(0x48, 0x6B, 0x10) + d
+            return h(b + if (protocol in "12") Parser.crcJ1850(b, b.size) else b.sum() and 255)
+        }
+        val head = if (protocol in "68") ecu else "18DAF1" + if (ecu == "7E8") "10" else "18"
+        if (d.size <= 7) return head + h(intArrayOf(d.size) + d)
+        val out = mutableListOf(head + h(intArrayOf(0x10 or (d.size shr 8), d.size and 255) + d.copyOf(6)))
+        d.drop(6).chunked(7).forEachIndexed { i, c -> out += head + h(intArrayOf(0x20 or ((i + 1) and 15)) + c.toIntArray() + IntArray(7 - c.size)) }
+        return out.joinToString("\r")
+    }
+}
