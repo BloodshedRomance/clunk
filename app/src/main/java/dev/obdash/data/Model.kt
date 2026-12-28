@@ -100,7 +100,7 @@ object Presets {
             listOf(Row(6, dial("010C")), Row(4, num("0105"), num("0142", "010F")), Row(4, num("012F", "0104"), num("calc.mpg", "0146", "010F", "0111")))
         Page.ENGINE -> listOf(Row(12, dial("010C"))) to
             listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C")))
-        Page.FUEL -> listOf(Row(6, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "012F")), Row(6, table("0106", "0108", "0107", "0109"))) to
+        Page.FUEL -> listOf(Row(4, dial("012F")), Row(4, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "0144")), Row(4, table("0106", "0108", "0107", "0109"))) to
             listOf(Row(6, trims("Short term", "0106", "0108")), Row(6, trims("Long term", "0107", "0109")))
         Page.TEMPS -> listOf(Row(12, coolant())) to
             listOf(Row(4, num("015C"), num("010F"), num("0146")), Row(8, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }))

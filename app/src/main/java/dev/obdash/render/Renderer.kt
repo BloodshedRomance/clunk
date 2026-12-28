@@ -16,8 +16,8 @@ import kotlin.math.sin
 
 object Colors {
     enum class Look(val label: String, val dark: Boolean, internal val c: List<Long>) {
-        DARK("Dark", true, listOf(0xFF101010, 0xFF191919, 0xFF2E2E2E, 0xFFEFEFEF, 0xFF9C9C9C, 0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
-        BLACK("Black", true, listOf(0xFF000000, 0xFF0A0A0A, 0xFF2A2A2A, 0xFFF6F6F6, 0xFFA6A6A6, 0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
+        DARK("Dark", true, listOf(0xFF101010, 0xFF191919, 0xFF2E2E2E, 0xFFEFEFEF, 0xFF9C9C9C, 0xFF1AA0E0, 0xFFF26A0E, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
+        BLACK("Black", true, listOf(0xFF000000, 0xFF0A0A0A, 0xFF2A2A2A, 0xFFF6F6F6, 0xFFA6A6A6, 0xFF1AA0E0, 0xFFF26A0E, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
         LIGHT("Light", false, listOf(0xFFF0F0F0, 0xFFFFFFFF, 0xFFDADADA, 0xFF141414, 0xFF565656, 0xFF2A78D6, 0xFFD9531E, 0xFF00826B, 0xFF9A5B00, 0xFFA8A8A8)),
     }
     @Volatile var look = Look.DARK
@@ -100,7 +100,8 @@ class Marks(val all: List<Mark>, val thousands: Boolean) {
 class Renderer(private val dp: Float) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); fontFeatureSettings = "tnum" }
-    private val bold: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    /** For the big numbers: narrow, so they can be larger. */
+    private val bold: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
     private val plain: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val path = Path()
 
@@ -176,7 +177,7 @@ class Renderer(private val dp: Float) {
         header(c, r, w, s, sh, warn, hs)
         val top = r.top + 12 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 28 * dp) / 2, h / 1.72f)
         val d = Dial(c, w, s, sh, warn, hs, r.centerX(), top + rad + (h - rad * 1.72f) / 2, rad)
-        if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else modern(d)
+        if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else if (r.width() >= r.height() * 1.7f) bar(d, r, top) else modern(d)
         if (warn) border(c, r)
     }
 
@@ -208,7 +209,7 @@ class Renderer(private val dp: Float) {
     private fun modern(d: Dial) = with(d) {
         val big = rad >= 62 * dp && marks != null; val th = (rad * if (big) .11f else .15f).coerceAtLeast(5 * dp); val line = (rad * .018f).coerceIn(1 * dp, 2.5f * dp); val out = rad - line; val ls = (rad * .13f).coerceIn(9 * dp, 20 * dp)
         arc(out, th, 0f, sweep, Colors.GRID); zones(out - th - line, 3 * dp)
-        if (big) marks!!.all.forEach { m -> m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
+        if (big) marks!!.all.forEach { m -> if (m.label == null) ray(ang(m), out - th * 1.25f - rad * .03f, out - th * 1.25f, line * .7f, Colors.STALE); m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
             fit(c, it, x(a, k), y(a, k) + ls * .35f, rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
         else ends(out - th * 1.35f, hs * 1.05f, (rad * .13f).coerceIn(9 * dp, 20 * dp), true)
         if (sh.value != null) {
@@ -220,6 +221,26 @@ class Renderer(private val dp: Float) {
         val base = cy + rad * if (big) .27f else .17f
         number(rad * if (big) .52f else .66f, if (big) rad * 1.08f else (out - th * 1.35f) * 1.72f, base)
         if (sh.value == null) fit(c, sh.note!!, cx, base + rad * .24f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER) else fit(c, u, cx, base + rad * .24f, rad * .8f, rad * .16f, Colors.INK2, Paint.Align.CENTER)
+    }
+
+    /** The same in a tile much wider than high, where a dial would be small: a bar across it. */
+    private fun bar(d: Dial, r: RectF, top: Float) = with(d) {
+        val x0 = r.left + 14 * dp; val len = r.width() - 28 * dp; val h = r.bottom - 6 * dp - top; val th = (h * .2f).coerceIn(6 * dp, 34 * dp); val ls = (h * .13f).coerceIn(9 * dp, 18 * dp); val y0 = r.bottom - 8 * dp - ls * 1.7f - th
+        fun at(a: Float) = x0 + len * a / sweep
+        fun fill(from: Float, to: Float, y: Float, high: Float, color: Int) { p.style = Paint.Style.FILL; p.color = color; c.drawRect(at(from), y, at(to), y + high, p) }
+        fill(0f, sweep, y0, th, Colors.GRID)
+        w.warnHigh?.let { if (it < hi) fill(ang(it), sweep, y0 - 5 * dp, 3 * dp, Colors.WARN) }; w.warnLow?.let { if (it > lo) fill(0f, ang(it), y0 - 5 * dp, 3 * dp, Colors.WARN) }
+        if (sh.value != null) { val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
+            fill(minOf(a, zero), maxOf(a, zero), y0, th, if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0])
+            p.color = ink; c.drawRect(at(a) - 2 * dp, y0 - 4 * dp, at(a) + 2 * dp, y0 + th + 2 * dp, p) }
+        marks?.all?.forEach { m -> val x = at(ang(m)); p.style = Paint.Style.FILL; p.color = if (m.label != null) Colors.INK2 else Colors.STALE; c.drawRect(x - .6f * dp, y0 + th + 2 * dp, x + .6f * dp, y0 + th + (if (m.label != null) 6 else 4) * dp, p)
+            m.label?.let { val a = ang(m); fit(c, it, x, y0 + th + 7 * dp + ls * .85f, len / 8, ls, Colors.INK2, if (a < 1) Paint.Align.LEFT else if (a > sweep - 1) Paint.Align.RIGHT else Paint.Align.CENTER) } }
+        // The number and its unit sit together in what is left above the bar.
+        val room = y0 - 6 * dp - top; val size = room * .95f; val base = top + room * .5f + size * .3f; val us = size * .4f
+        text.typeface = plain; text.textSize = us; val uw = text.measureText(u) + 5 * dp
+        text.typeface = bold; text.textSize = size; text.textSize *= minOf(1f, (len - uw) / text.measureText(num(w, s, hi))); text.textAlign = Paint.Align.LEFT; val tw = text.measureText(value); val x = cx - (tw + uw) / 2
+        text.color = ink; c.drawText(value, x, base, text); text.typeface = plain
+        fit(c, if (sh.value == null) sh.note!! else u, x + tw + 5 * dp, base, len / 2, if (sh.value == null) hs else us, Colors.INK2, Paint.Align.LEFT)
     }
 
     /** An analog dial: numbers all the way around, a needle from the middle, and the exact value below it. */
@@ -265,7 +286,7 @@ class Renderer(private val dp: Float) {
     private fun chart(c: Canvas, r: RectF, own: Widget, all: List<Sensor>, f: Frame) {
         // One axis: only sensors that share the first one's unit are drawn together.
         val ss = all.filter { it.unit == all[0].unit }.take(3); val s0 = ss[0]; val u = own.shown(s0); val w = own.copy(unit = u)
-        val pad = 8 * dp; val fs = (r.height() * .085f).coerceIn(10 * dp, 14 * dp); val colors = Colors.forSensors(ss, w.color)
+        val pad = 8 * dp; val fs = (r.height() * .09f).coerceIn(11 * dp, 16 * dp); val colors = Colors.forSensors(ss, w.color)
         val lo = w.low(s0); val hi = w.high(s0)
         var x = r.left + pad; val ty = r.top + pad + fs * .8f; val span = f.spanMs ?: (w.seconds * 1000L)
         var warned = false
@@ -310,7 +331,7 @@ class Renderer(private val dp: Float) {
                 prev = q
             }
             if (alone) prev?.let(::dot)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 2 * dp; p.strokeJoin = Paint.Join.ROUND; c.drawPath(path, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f * dp; p.strokeJoin = Paint.Join.ROUND; c.drawPath(path, p)
         }
         f.cursor?.let { p.strokeWidth = dp; p.color = Colors.INK; c.drawLine(tx(it), b.top, tx(it), b.bottom, p) }
         c.restore()
