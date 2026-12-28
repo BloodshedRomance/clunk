@@ -116,8 +116,10 @@ class SimAdapter(
         for (p in have) { val i = p - base - 1; if (i in 0..31) b[i / 8] = b[i / 8] or (0x80 shr (i % 8)) }
     }
 
+    /** Readings this vehicle does not report. */
+    @Volatile var lacks: Set<Int> = emptySet()
     fun value(p: Int): IntArray? {
-        if (p !in pids && p != 0) return null
+        if (p !in pids && p != 0 || p in lacks) return null
         val t = (clock() - t0) / 1000.0
         val drive = (sin(2 * PI * t / 47) + 0.4 * sin(2 * PI * t / 13)).coerceAtLeast(0.0) / 1.4
         fun w(per: Double, amp: Double, ph: Double = 0.0) = amp * sin(2 * PI * t / per + ph)
@@ -125,7 +127,7 @@ class SimAdapter(
         fun u(x: Double) = x.toInt().coerceIn(0, 65535).let { intArrayOf(it shr 8, it and 255) }
         fun tr(pct: Double) = b((pct + 100) * 1.28 + 0.5)
         return when (p) {
-            0x00, 0x20, 0x40 -> bitmap(p, pids)
+            0x00, 0x20, 0x40 -> bitmap(p, pids - lacks)
             0x01 -> if (cleared) intArrayOf(0, 0x07, 0x65, 0x65) else intArrayOf(0x81, 0x07, 0x65, 0x04); 0x03 -> intArrayOf(2, 2)
             0x04 -> b((22 + 60 * drive + w(1.7, 2.0)) * 2.55)
             0x05 -> b(40 + 94 - 60 * exp(-t / 90) + w(30.0, 1.0))

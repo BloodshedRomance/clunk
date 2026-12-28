@@ -140,6 +140,8 @@ class Core(private val app: Application) {
         }
     }
 
+    /** Tests put a simulated adapter here in place of Bluetooth. */
+    @androidx.annotation.VisibleForTesting @Volatile var stand: dev.obdash.obd.Transport? = null
     private val moving = Mutex()
     suspend fun switchVehicle(id: Long): Unit = moving.withLock {
         if (id == settings.now.vehicle || vehicles.get(id) == null) return
@@ -200,7 +202,7 @@ class Core(private val app: Application) {
         engine.speed = settings.now.speed; engine.batchCap = settings.now.batchCap
         engine.savedProtocol = if (_demo.value) null else settings.now.protocol
         if (_demo.value) { val sim = SimAdapter(clock); engine.start { sim } }
-        else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
+        else engine.start { stand?.let { return@start it }; val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
     }
 
     private suspend fun disconnect() = lock.withLock { val was = engine.running; engine.stop(); if (was) keepLearned(0) }
