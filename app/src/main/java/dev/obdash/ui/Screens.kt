@@ -176,10 +176,11 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
     @Composable fun toggle(t: String, d: String, on: Boolean, set: (Boolean) -> Unit) = Card(Modifier.clickable { set(!on) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t, color = Ink); Text(d, color = Ink2, fontSize = 13.sp) }; Switch(on, null) } }
     Titled("Settings", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
+        SpeedCard(core)
         DataLogCard(core)
         toggle("Record trips automatically", "Starts when the engine runs and stops a minute after it is off. The app has to be opened once per drive, on the phone or on Android Auto.", p.autoLog, core.settings::autoLog)
         toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
-        toggle("Sound for warnings", "Two beeps when a reading passes a warning you set, on any dashboard", p.sound, core.settings::sound)
+        SoundCard(core)
         GpsCard(core); UploadCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)

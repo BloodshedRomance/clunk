@@ -36,6 +36,29 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(8000)
         for (k in ram) assertTrue(k, r.samples(k).isNotEmpty())
     }
+    @Test fun goesBackToBatchesAfterAHiccup() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        fun batches(from: Int) = r.sim.sent.drop(from).count { it.startsWith("01") && it.length > 5 }
+        var bad = 2; r.sim.override = { if (it.startsWith("01") && it.length > 5 && bad > 0) { bad--; "NO DATA" } else null }; advanceTimeBy(1000)
+        assertEquals(0, bad); var n = r.sim.sent.size; advanceTimeBy(1000); assertEquals("one at a time at first", 0, batches(n))
+        advanceTimeBy(8000); n = r.sim.sent.size; advanceTimeBy(3000); assertTrue("then batches again", batches(n) > 10); assertTrue(r.ev.none { it is EngineEvent.Down })
+    }
+    @Test fun anAdapterWithoutBatchesIsRarelyAskedForThem() = runTest {
+        val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(60_000); val n = r.sim.sent.size; advanceTimeBy(120_000)
+        val s = r.sim.sent.drop(n).filter { it.startsWith("01") }; assertTrue("${s.count { it.length > 5 }} of ${s.size}", s.count { it.length > 5 } <= 8); assertTrue(r.ev.none { it is EngineEvent.Down })
+    }
+    @Test fun anAdapterThatRestartsIsSetUpAgainAtOnce() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        val resets = r.sim.sent.count { it == "ATZ" }; val n = r.samples("010C").size; var once = true
+        r.sim.override = { if (once && it.startsWith("01")) { once = false; "\r\rELM327 v1.5" } else null }; advanceTimeBy(3000)
+        assertFalse(once); assertEquals(resets + 1, r.sim.sent.count { it == "ATZ" }); assertTrue(r.e.link.value is Link.Connected); assertTrue(r.samples("010C").size > n + 3)
+        assertTrue(r.ev.filterIsInstance<EngineEvent.Down>().single().why.contains("restarted by itself")); assertEquals(PollSpeed.NORMAL, r.e.speed)
+    }
+    @Test fun learnsThatAnAdapterFreezesOnBigRequests() = runTest {
+        val r = Rig(this) { SimAdapter(it).apply { freezesAbove = 3 } }; val caps = mutableListOf<Int>(); r.e.onBatchCap = { caps += it }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(60_000)
+        assertEquals(listOf(3), caps); assertEquals("only one freeze", 1, r.ev.count { it is EngineEvent.Down }); assertEquals("speed is not to blame", PollSpeed.FAST, r.e.speed)
+        assertTrue(r.e.link.value is Link.Connected); val n = r.sim.sent.size; advanceTimeBy(5000); assertTrue(r.sim.sent.drop(n).any { it.length == 8 }); assertTrue(r.sim.sent.drop(n).none { it.length > 8 })
+    }
     @Test fun believesTheEngineComputer() = runTest {
         val r = Rig(this) { SimAdapter(it, twoModules = true) }; r.e.show("p", setOf("010C")); r.e.start { r.sim }; advanceTimeBy(4000)
         assertTrue(r.samples("010C").isNotEmpty()); assertTrue(r.samples("010C").all { it.value < 5000 })
@@ -63,7 +86,37 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, ignition = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)
         assertEquals(12.4, (r.e.link.value as Link.NoVehicle).volts!!, 0.0)
         r.sim.ignition = true; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected)
-        r.sim.ignition = false; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.NoVehicle)
+        r.sim.ignition = false; advanceTimeBy(12_000); assertTrue(r.e.link.value is Link.NoVehicle)
+    }
+    @Test fun slowerSpeedsRestTheAdapter() = runTest {
+        for (s in PollSpeed.entries) { val r = Rig(this) { SimAdapter(it) }; r.e.speed = s; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000); val n = r.sim.sent.size; advanceTimeBy(10_000)
+            val sent = r.sim.sent.drop(n).filter { it.startsWith("01") }; assertTrue(s.name, sent.all { (it.length - 2) / 2 <= s.batch })
+            assertTrue("$s ${sent.size}", sent.size <= 10_000 / (25 + s.pauseMs) + 1); for (k in ram) assertTrue("$s $k", r.samples(k).isNotEmpty()); r.e.stop() }
+    }
+    @Test fun quickDropsSlowItDownButOneDoesNot() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; val told = mutableListOf<PollSpeed>(); r.e.onSlower = { told += it }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }
+        suspend fun dropAfter(ms: Long) { while (r.e.link.value !is Link.Connected) advanceTimeBy(100); advanceTimeBy(ms); r.sim.drop(); advanceTimeBy(200); r.sim.linkUp = true }
+        dropAfter(3000); assertEquals(PollSpeed.NORMAL, r.e.speed); dropAfter(70_000); dropAfter(3000); assertEquals("a long connection starts the count again", PollSpeed.NORMAL, r.e.speed)
+        dropAfter(3000); assertEquals(PollSpeed.GENTLE, r.e.speed); dropAfter(3000); dropAfter(3000); assertEquals(listOf(PollSpeed.GENTLE), told)
+        assertTrue(r.ev.filterIsInstance<EngineEvent.Down>().first().why.contains(Regex("after 3 s and \\d+ requests at normal speed")))
+    }
+    @Test fun aShortHiccupIsNotADrop() = runTest {
+        for (bad in listOf("NO DATA", "CAN ERROR")) { val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+            r.sim.override = { if (it.startsWith("01")) bad else null }; advanceTimeBy(8000); assertTrue(bad, r.e.link.value is Link.Connected)
+            r.sim.override = null; val before = ram.associateWith { r.samples(it).size }; advanceTimeBy(6000)
+            for (k in ram) assertTrue("$bad $k comes back", r.samples(k).size > before[k]!!); assertTrue(r.ev.none { it is EngineEvent.Down }); r.e.stop() }
+    }
+    @Test fun aLongSilenceIsADropAndReconnects() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000); val t0 = r.clock()
+        r.sim.override = { if (it.startsWith("01")) "NO DATA" else null }; val resets = r.sim.sent.count { it == "ATZ" }; val asked = r.sim.sent.size
+        while (r.ev.none { it is EngineEvent.Down } && r.clock() - t0 < 30_000) advanceTimeBy(100)
+        assertTrue("${r.clock() - t0} ms", r.clock() - t0 in 9_500L..12_500L); assertTrue("does not hammer a silent vehicle", r.sim.sent.size - asked < 100)
+        advanceTimeBy(1000); assertEquals(resets + 1, r.sim.sent.count { it == "ATZ" })
+        r.sim.override = null; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected); assertEquals(1, r.ev.count { it is EngineEvent.Down })
+    }
+    @Test fun oneSensorThatNeverAnswersIsNotADrop() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", setOf("0105")); r.e.start { r.sim }; advanceTimeBy(2000)
+        r.sim.override = { if (it.startsWith("0105")) "NO DATA" else null }; advanceTimeBy(60_000); assertTrue(r.e.link.value is Link.Connected); assertTrue(r.ev.none { it is EngineEvent.Down })
     }
     @Test fun adapterThatStopsAnsweringIsDropped() = runTest {
         val r = Rig(this) { SimAdapter(it, latencyMs = 25) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)

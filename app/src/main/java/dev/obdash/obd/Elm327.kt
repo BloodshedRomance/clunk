@@ -1,5 +1,6 @@
 package dev.obdash.obd
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
@@ -16,7 +17,11 @@ interface Transport {
     fun close()
 }
 
-class LinkLost(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class LinkLost(message: String, cause: Throwable? = null) : IOException(message, cause)
+/** Bluetooth is still there but the adapter no longer reacts at all. */
+class AdapterFroze(cause: Throwable) : LinkLost("Adapter stopped answering", cause)
+/** The adapter lost power for a moment: it announced itself without being asked and has forgotten its settings. */
+class AdapterRestarted : IOException("Adapter restarted by itself, check that it sits firmly")
 class NotAnElm(message: String) : IOException(message)
 
 /**
@@ -48,12 +53,23 @@ data class CodeScan(
     val unanswered: Map<DtcKind, String>, val freezeProblem: String?, val takenAt: Long,
 )
 
+/** How hard the adapter is worked. Some cheap ones drop Bluetooth when asked for a lot without a pause. */
+enum class PollSpeed(val label: String, val batch: Int, val pauseMs: Long) { GENTLE("Gentle", 1, 150), NORMAL("Normal", 3, 100), FAST("Fast", 6, 0);
+    val slower get() = entries.getOrNull(ordinal - 1) }
+
 class Elm327(private val t: Transport) {
+    /** Rest between an answer and the next request. */
+    @Volatile var pauseMs = 0L
+    var requests = 0; private set
+    /** How many sensors the latest reading request asked for. */
+    var lastBatch = 0; private set
     private val buf = StringBuilder()
     var protocol: Char = '0'; private set
     var adapterId = ""; private set
-    private var multiOk = true
     private var multiFails = 0
+    /** Single requests still to make before batches are tried again, and how many the next failure costs. */
+    private var singlesLeft = 0
+    private var penalty = FIRST_PENALTY
     private var suffixOk = true
 
     suspend fun command(cmd: String, timeoutMs: Long = 4000): String {
@@ -62,13 +78,17 @@ class Elm327(private val t: Transport) {
     }
 
     private suspend fun send(cmd: String, timeoutMs: Long): String {
+        if (pauseMs > 0) delay(pauseMs)
+        requests++
         while (true) { val r = t.incoming.tryReceive(); if (r.isClosed) throw LinkLost("Link closed", r.exceptionOrNull()); if (r.isFailure) break }
         buf.clear()
         t.send(cmd + "\r")
-        return try { readPrompt(timeoutMs) } catch (e: TimeoutCancellationException) {
+        return try {
+            readPrompt(timeoutMs).also { if (cmd != "ATZ" && cmd != "ATI" && "ELM327" in it.uppercase()) throw AdapterRestarted() }
+        } catch (e: TimeoutCancellationException) {
             // Stop whatever it is doing and swallow the late answer, so it cannot be taken for the next one.
             t.send("\r")
-            try { readPrompt(2500) } catch (e2: TimeoutCancellationException) { throw LinkLost("Adapter stopped answering", e2) }
+            try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw AdapterFroze(e2) }
             "STOPPED"
         }
     }
@@ -125,11 +145,11 @@ class Elm327(private val t: Transport) {
     suspend fun batteryVolts(): Double? =
         Regex("([0-9]{1,2}\\.[0-9])V?").find(command("ATRV"))?.groupValues?.get(1)?.toDoubleOrNull()
 
-    fun maxBatch(info: AdapterInfo) = if (info.isCan && multiOk) 6 else 1
+    fun maxBatch(info: AdapterInfo) = if (info.isCan && singlesLeft == 0) 6 else 1
 
     /** Reads PIDs. Missing ones are simply absent from the map. */
     suspend fun read(pids: List<Int>, info: AdapterInfo): Pair<Map<Int, IntArray>, Reply> {
-        val oneEcu = info.ecus.size == 1
+        val oneEcu = info.ecus.size == 1; lastBatch = pids.size
         // A trailing 1 tells the adapter to stop listening after one frame instead of waiting out its timer.
         val suffix = if (pids.size == 1 && oneEcu && suffixOk) "1" else ""
         val cmd = "01" + pids.joinToString("") { "%02X".format(it) } + suffix
@@ -138,9 +158,16 @@ class Elm327(private val t: Transport) {
         if (reply is Reply.Data) for (m in reply.messages) for ((p, d) in Parser.pids(m))
             if (p in pids && info.ecuFor(p) == m.ecu) out[p] = d
         if (suffix.isNotEmpty() && (reply is Reply.Rejected || reply is Reply.Garbled)) suffixOk = false
-        if (pids.size > 1) { if (out.size < pids.size) { if (++multiFails >= 2) multiOk = false } else multiFails = 0 }
+        // Two bad batches in a row may be an adapter that cannot do them, or just a hiccup. So go one at a time for a while
+        // and try again, waiting longer each time it keeps failing.
+        if (pids.size > 1) {
+            if (out.size == pids.size) { multiFails = 0; penalty = FIRST_PENALTY }
+            else if (++multiFails >= 2) { multiFails = 0; singlesLeft = penalty; penalty = minOf(penalty * 2, MAX_PENALTY) }
+        } else if (singlesLeft > 0) singlesLeft--
         return out to reply
     }
+
+    private companion object { const val FIRST_PENALTY = 30; const val MAX_PENALTY = 960 }
 
     suspend fun scanCodes(info: AdapterInfo, now: Long): CodeScan {
         val codes = mutableListOf<Dtc>(); val un = linkedMapOf<DtcKind, String>()

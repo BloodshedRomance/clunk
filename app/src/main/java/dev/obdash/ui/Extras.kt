@@ -1,7 +1,14 @@
 package dev.obdash.ui
 
 import android.Manifest
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -14,20 +21,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.Core
 import dev.obdash.data.DataLog
+import dev.obdash.data.DownloadsSink
 import dev.obdash.data.Upload
 import dev.obdash.obd.CustomSensor
 import dev.obdash.obd.PerformanceTimer
+import dev.obdash.obd.PollSpeed
 import dev.obdash.obd.Units
 import dev.obdash.service.Gps
+import dev.obdash.service.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private fun sec(v: Double?) = v?.let { "%.2f s".format(it) } ?: "—"
 
@@ -99,7 +112,51 @@ fun DataLogCard(core: Core) {
         Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this phone.", color = Ink2, fontSize = 13.sp)
         Text("Keeps the newest ${DataLog.KEEP} files and deletes older ones." + (if (p.uploadUrl.isNotEmpty()) " Files not uploaded yet are kept longer." else "") + " Full trips stay under Recordings.", color = Ink2, fontSize = 13.sp)
         files.firstOrNull()?.let { Text("Latest: ${it.name}, ${maxOf(1, it.bytes / 1024)} KB", color = Ink2, fontSize = 13.sp) }
-        bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) } }
+        bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) }
+        val c = LocalContext.current; var note by remember { mutableStateOf<String?>(null) }
+        OutlinedButton({ note = openLogFolder(c) }, Modifier.padding(top = 8.dp)) { Text("Open folder") }
+        note?.let { Text(it, color = Warn, fontSize = 13.sp) } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SoundCard(core: Core) {
+    val c = LocalContext.current; val p by core.settings.flow.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope(); var note by remember { mutableStateOf<String?>(null) }
+    fun play() { scope.launch { note = if (core.warnSound()) null else "The phone could not play that sound, so two beeps are used instead." } }
+    @Suppress("DEPRECATION") val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)?.let { core.settings.warnSound(it.toString()); play() } }
+    val own = Tone.entries.none { it.name == p.warnSound }
+    val name = remember(p.warnSound) { if (own) runCatching { RingtoneManager.getRingtone(c, Uri.parse(p.warnSound))?.getTitle(c) }.getOrNull() ?: "Phone sound" else null }
+    Card { Row(Modifier.clickable { core.settings.sound(!p.sound) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Sound for warnings", color = Ink); Text("Plays when a reading passes a warning you set, on any dashboard", color = Ink2, fontSize = 13.sp) }; Switch(p.sound, null) }
+        if (p.sound) {
+            var v by remember(p.warnVolume) { mutableFloatStateOf(p.warnVolume.toFloat()) }
+            Text("Volume ${v.toInt()}%" + if (v < 1) ", silent" else "", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Slider(v, { v = it }, Modifier.semantics { contentDescription = "Warning volume" }, valueRange = 0f..100f, onValueChangeFinished = { core.settings.warnVolume(v.toInt()); play() })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Tone.entries.forEach { t -> FilterChip(p.warnSound == t.name, { core.settings.warnSound(t.name); play() }, { Text(t.label) }) }
+                FilterChip(own, { try { pick.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false)
+                    .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, if (own) Uri.parse(p.warnSound) else null)) } catch (e: ActivityNotFoundException) { note = "This phone has no sound picker." } }, { Text(name ?: "Phone sounds…") })
+            }
+            note?.let { Text(it, color = Warn, fontSize = 13.sp) }
+        } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpeedCard(core: Core) {
+    val p by core.settings.flow.collectAsStateWithLifecycle()
+    Card { Text("Polling speed", color = Ink); Text("How hard the adapter is worked. Pick a slower one if Bluetooth keeps dropping. After two quick drops in a row the app slows down by itself.", color = Ink2, fontSize = 13.sp)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) { PollSpeed.entries.forEachIndexed { i, s -> SegmentedButton(p.speed == s, { core.settings.speed(s) }, SegmentedButtonDefaults.itemShape(i, PollSpeed.entries.size), icon = {}) { Text(s.label) } } } }
+}
+
+/** Shows Download/CLUNK in the phone's file app. Returns why not, or null. */
+private fun openLogFolder(c: Context): String? {
+    @Suppress("DEPRECATION") val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DownloadsSink.FOLDER)
+    if (!dir.isDirectory) return "No log files yet. The folder appears with the first one."
+    val at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_DOWNLOADS}/${DownloadsSink.FOLDER}")
+    for (i in listOf(Intent(Intent.ACTION_VIEW).setDataAndType(at, DocumentsContract.Document.MIME_TYPE_DIR), Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)))
+        try { c.startActivity(i); return null } catch (e: ActivityNotFoundException) { } catch (e: SecurityException) { }
+    return "No file app could open it. Look in Download/CLUNK."
 }
 
 @Composable

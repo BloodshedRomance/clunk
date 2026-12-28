@@ -13,6 +13,11 @@ data class Prefs(
     /** Minutes per data log file; 0 is off. */
     val dataLog: Int = 0, val sound: Boolean = true, val gps: Boolean = false, val look: String = "DARK", val custom: List<dev.obdash.obd.CustomSensor> = emptyList(),
     val uploadUrl: String = "", val uploadWifi: Boolean = true, val uploadNote: String = "",
+    val speed: dev.obdash.obd.PollSpeed = dev.obdash.obd.PollSpeed.NORMAL,
+    /** A built-in tone's name or the address of a sound on the phone, and its volume in percent. */
+    val warnSound: String = "BEEPS", val warnVolume: Int = 50,
+    /** Learned per adapter: the most sensors it takes in one request. */
+    val batchCap: Int = 6,
 )
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
@@ -28,16 +33,22 @@ class Settings(c: Context) {
         p.getInt("dataLog", 0), p.getBoolean("sound", true), p.getBoolean("gps", false), p.getString("look", null) ?: "DARK",
         runCatching { json.decodeFromString<List<dev.obdash.obd.CustomSensor>>(p.getString("custom", null) ?: "[]") }.getOrDefault(emptyList()),
         p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
+        dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.NORMAL,
+        p.getString("warnSound", null) ?: "BEEPS", p.getInt("warnVolume", 50), p.getInt("batchCap", 6),
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
-    fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol") }
+    fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol"); if (a.address != now.adapter?.address) { remove("speed"); remove("batchCap") } }
     fun addressType(k: Int) { if (now.adapter?.addressType != k) put { putInt("addrType", k) } }
     fun protocol(c: Char) { if (now.protocol != c) put { putString("protocol", c.toString()) } }
     fun dashboard(id: Long) { if (now.lastDashboard != id) put { putLong("dash", id) } }
     fun autoLog(b: Boolean) = put { putBoolean("auto", b) }
     fun keepScreenOn(b: Boolean) = put { putBoolean("screen", b) }
     fun dataLog(n: Int) = put { putInt("dataLog", n) }
+    fun speed(s: dev.obdash.obd.PollSpeed) = put { putString("speed", s.name) }
     fun sound(b: Boolean) = put { putBoolean("sound", b) }
+    fun warnSound(s: String) = put { putString("warnSound", s) }
+    fun batchCap(n: Int) = put { putInt("batchCap", n) }
+    fun warnVolume(n: Int) = put { putInt("warnVolume", n.coerceIn(0, 100)) }
     fun gps(b: Boolean) = put { putBoolean("gps", b) }
     fun look(s: String) = put { putString("look", s) }
     fun custom(l: List<dev.obdash.obd.CustomSensor>) = put { putString("custom", json.encodeToString(l)) }
