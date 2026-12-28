@@ -67,6 +67,45 @@ object Grid {
 }
 
 object Presets {
+    enum class Page(val label: String) { BLANK("Blank"), BASIC("Basic"), TRIMS("Fuel trims"), O2("O2 sensors"), RAM("Ram 4.7L") }
+    fun suggest(vehicle: String): Page? = if ("Ram" in vehicle && "4.7L" in vehicle) Page.RAM else null
+
+    /** A ready-made page. [supported] is what the vehicle reports, or null if that is not known yet; then nothing is left out. */
+    fun page(p: Page, supported: Set<Int>?, cat: Map<String, Sensor>): List<Widget> = when (p) {
+        Page.BLANK -> emptyList()
+        Page.BASIC -> basic().let { if (supported == null) it else fit(it, supported, cat, true) }
+        Page.TRIMS -> ram()[2].second.let { if (supported == null) it else fit(it, supported, cat) }
+        Page.RAM -> ram()[0].second.let { if (supported == null) it else fit(it, supported, cat) }
+        Page.O2 -> { val have = if (supported == null) emptyList() else cat.values.filter { it.isNarrowbandO2 && it.pid in supported }
+            if (supported == null) ram()[1].second else stack(have.mapIndexed { i, s -> Widget(i + 1L, Kind.CHART, listOf(s.key), HIDDEN, HIDDEN, min = 0.0, max = 1.0) }) }
+    }
+
+    private val COMMON = listOf("010C", "0105", "010D", "0104", "0111", "0106", "0107", "calc.trim1", "010F", "010B", "0110", "010E", "0142", "012F", "0133", "011F", "0108", "0109")
+
+    /** Leaves out what the vehicle does not report, or with [swap] puts another common reading in its place. */
+    fun fit(ws: List<Widget>, supported: Set<Int>, cat: Map<String, Sensor>, swap: Boolean = false): List<Widget> {
+        fun has(k: String) = cat[k]?.availableOn(supported, cat) == true
+        val used = ws.flatMap { it.sensors }.filter(::has).toMutableSet()
+        val out = ws.mapNotNull { w -> val s = w.sensors.filter(::has)
+            if (s.isNotEmpty()) w.copy(sensors = s) else if (!swap) null
+            else COMMON.firstOrNull { it !in used && has(it) }?.let { used += it; Widget(w.id, w.kind, listOf(it), w.portrait, w.landscape) } }
+        return if (out.size < ws.size && out.all { it.kind == Kind.CHART }) stack(out) else out
+    }
+
+    /** Fills the page evenly: one column upright, two sideways. */
+    private fun stack(ws: List<Widget>): List<Widget> { val l = ws.take(12); if (l.isEmpty()) return l
+        val h = Grid.rows(false) / l.size; val cols = if (l.size > 1) 2 else 1; val rows = (l.size + cols - 1) / cols; val lh = Grid.rows(true) / rows; val lw = Grid.cols(true) / cols
+        return l.mapIndexed { i, w -> w.copy(portrait = Cell(0, i * h, Grid.cols(false), h), landscape = Cell(i / rows * lw, i % rows * lh, lw, lh)) } }
+
+    /** The starting page: readings nearly every vehicle has, and no warning limits, since those depend on the vehicle. */
+    @Synchronized fun basic(): List<Widget> { n = 0
+        return listOf(
+            w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 6, 7)), w(Kind.GAUGE, listOf("0105"), Cell(7, 0, 5, 6), Cell(6, 0, 6, 7)),
+            d("010D", Cell(0, 6, 4, 3), Cell(0, 7, 4, 5)), d("0104", Cell(4, 6, 4, 3), Cell(4, 7, 4, 5)), d("0111", Cell(8, 6, 4, 3), Cell(8, 7, 4, 5)),
+            d("0106", Cell(0, 9, 4, 3), Cell(12, 0, 4, 3)), d("0107", Cell(4, 9, 4, 3), Cell(16, 0, 4, 3)), d("calc.trim1", Cell(8, 9, 4, 3), Cell(20, 0, 4, 3)),
+            w(Kind.CHART, listOf("010C"), Cell(0, 12, 12, 6), Cell(12, 3, 12, 4)), w(Kind.CHART, listOf("0106", "0107"), Cell(0, 18, 12, 6), Cell(12, 7, 12, 5)) { it.copy(min = -25.0, max = 25.0) },
+        ) }
+
     private var n = 0L
     private fun w(k: Kind, s: List<String>, p: Cell, l: Cell, f: (Widget) -> Widget = { it }) = f(Widget(++n, k, s, p, l))
     private fun d(s: String, p: Cell, l: Cell, f: (Widget) -> Widget = { it }) = w(Kind.DIGITAL, listOf(s), p, l, f)

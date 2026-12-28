@@ -18,9 +18,13 @@ data class Prefs(
     val warnSound: String = "BEEPS", val warnVolume: Int = 50,
     /** Learned per adapter: the most sensors it takes in one request. */
     val batchCap: Int = 6,
+    val vehicle: Long = 1, val byVin: Boolean = false,
 )
 
 private val LEARNED = listOf("speed", "batchCap", "tune", "stats")
+private val ADAPTER = listOf("addr", "name", "radio", "addrType")
+/** Settings that belong to one vehicle. The one in use has them under these names, the others under "v2.addr" and so on. */
+private val PER_VEHICLE = ADAPTER + LEARNED + listOf("protocol", "dash", "logged", "custom", "fit")
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
 class Settings(c: Context) {
@@ -37,6 +41,7 @@ class Settings(c: Context) {
         p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
         dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.AUTO,
         p.getString("warnSound", null) ?: "BEEPS", p.getInt("warnVolume", 50), p.getInt("batchCap", 6),
+        p.getLong("vehicle", 1), p.getBoolean("byVin", false),
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
     fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol"); if (a.address != now.adapter?.address) { for (k in LEARNED) remove(k) } }
@@ -54,6 +59,16 @@ class Settings(c: Context) {
     fun speed(s: dev.obdash.obd.PollSpeed) = put { putString("speed", s.name) }
     fun sound(b: Boolean) = put { putBoolean("sound", b) }
     fun warnSound(s: String) = put { putString("warnSound", s) }
+    fun byVin(b: Boolean) = put { putBoolean("byVin", b) }
+    /** True until the starting page of a new vehicle has been matched to what that vehicle reports. */
+    var fit get() = p.getBoolean("fit", false); set(b) = p.edit { putBoolean("fit", b) }
+    private fun android.content.SharedPreferences.Editor.copy(from: String, to: String) { when (val v = p.all[from]) { null -> remove(to); is String -> putString(to, v); is Int -> putInt(to, v); is Long -> putLong(to, v); is Boolean -> putBoolean(to, v)
+        is Set<*> -> putStringSet(to, v.map { it as String }.toSet()); else -> error("Unexpected setting $from") } }
+    /** Puts the current vehicle's settings away and takes out the other's. */
+    fun useVehicle(id: Long) { val old = now.vehicle; if (id != old) put { for (k in PER_VEHICLE) { copy(k, "v$old.$k"); copy("v$id.$k", k); remove("v$id.$k") }; putLong("vehicle", id) } }
+    /** A new vehicle starts with the adapter in use, since most people move one adapter around. */
+    fun newVehicle(id: Long) = put { for (k in ADAPTER + LEARNED) copy(k, "v$id.$k"); putBoolean("v$id.fit", true) }
+    fun dropVehicle(id: Long) = put { for (k in PER_VEHICLE) remove("v$id.$k") }
     fun batchCap(n: Int) = put { putInt("batchCap", n) }
     fun warnVolume(n: Int) = put { putInt("warnVolume", n.coerceIn(0, 100)) }
     fun gps(b: Boolean) = put { putBoolean("gps", b) }

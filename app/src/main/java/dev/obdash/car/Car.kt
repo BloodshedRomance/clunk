@@ -57,7 +57,7 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
     override fun onCreate(owner: LifecycleOwner) {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
         lifecycleScope.launch {
-            core.dao.dashboards().collect { l ->
+            core.pages.collect { l ->
                 pages = l.map { it to it.parsed() }
                 if (top.isEmpty()) index = pages.indexOfFirst { it.first.id == core.settings.now.lastDashboard }.coerceAtLeast(0)
                 index = index.coerceIn(0, maxOf(0, pages.size - 1)); refresh()

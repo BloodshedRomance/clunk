@@ -45,15 +45,21 @@ object Vin {
     fun summary(v: String) = listOfNotNull(year(v)?.toString(), maker(v)).joinToString(" ").ifEmpty { null }
 }
 
-@Serializable data class Vehicle(val vin: String = "", val name: String? = null, val details: String? = null)
+@Serializable data class Vehicle(val vin: String = "", val name: String = "", val details: String? = null, val id: Long = 1)
 
 /** Kept in a file of its own, which Android's cloud backup is told to leave out. Never part of logs, exports or uploads. */
 class VehicleStore(c: Context) {
     private val p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    private val f = MutableStateFlow(runCatching { json.decodeFromString<Vehicle>(p.getString("v", null) ?: "{}") }.getOrDefault(Vehicle()))
-    val flow: StateFlow<Vehicle> = f
-    fun set(v: Vehicle) { p.edit().putString("v", json.encodeToString(Vehicle.serializer(), v)).apply(); f.value = v }
-    fun forget() { p.edit().clear().apply(); f.value = Vehicle() }
+    private val f = MutableStateFlow(runCatching { json.decodeFromString<List<Vehicle>>(p.getString("list", null)!!) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(Vehicle()))
+    val flow: StateFlow<List<Vehicle>> = f
+    /** Whether anything was ever saved here; false on a new install and right after updating from a version without vehicles. */
+    val saved get() = p.contains("list")
+    fun get(id: Long) = f.value.firstOrNull { it.id == id }
+    @Synchronized private fun put(l: List<Vehicle>) { p.edit().putString("list", json.encodeToString(l)).apply(); f.value = l }
+    @Synchronized fun update(id: Long, change: (Vehicle) -> Vehicle) = put(f.value.map { if (it.id == id) change(it).copy(id = id) else it })
+    /** Adds a vehicle, or makes sure the one with [id] exists. */
+    @Synchronized fun add(name: String, id: Long = f.value.maxOf { it.id } + 1): Long { if (get(id) == null) put(f.value + Vehicle(name = name, id = id)) else put(f.value); return id }
+    @Synchronized fun remove(id: Long) = put(f.value.filter { it.id != id })
     companion object { const val FILE = "vehicle" }
 }
 

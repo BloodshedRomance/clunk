@@ -75,6 +75,37 @@ class DataTest {
             for (a in shown) { assertEquals("$n $a", a.cell(land), Grid.clamp(a.cell(land), land)); shown.forEach { b -> assertTrue("$n ${a.sensors} ${b.sensors} $land", a.id == b.id || !a.cell(land).overlaps(b.cell(land))) } }
             ws.flatMap { it.sensors }.forEach { assertTrue(it, it in Sensors.catalog()) } }
     }
+    @Test fun everyPresetFitsAnyVehicle() {
+        val small = setOf(0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0F, 0x14, 0x15); val cat = Sensors.catalog()
+        for (sup in listOf(null, small, setOf(0x0C), emptySet())) for (p in Presets.Page.entries) { val ws = Presets.page(p, sup, cat); assertEquals("$p", ws.size, ws.map { it.id }.toSet().size)
+            for (land in listOf(false, true)) { val shown = ws.filter { it.cell(land) != Presets.HIDDEN }; for (a in shown) { assertEquals("$p $a", a.cell(land), Grid.clamp(a.cell(land), land)); shown.forEach { b -> assertTrue("$p $sup $land", a.id == b.id || !a.cell(land).overlaps(b.cell(land))) } } }
+            if (sup != null) assertTrue("$p $sup", ws.flatMap { it.sensors }.all { cat.getValue(it).availableOn(sup, cat) }) }
+        assertEquals("missing readings are replaced", Presets.basic().size, Presets.page(Presets.Page.BASIC, small, cat).size); assertEquals(listOf("0114.v", "0115.v"), Presets.page(Presets.Page.O2, small, cat).flatMap { it.sensors })
+        assertEquals("nothing to change on the Ram", Presets.ram()[0].second, Presets.fit(Presets.ram()[0].second, SimAdapter({ 0 }).let { s -> (1..0x42).filter { s.value(it) != null }.toSet() }, cat))
+    }
+    @Test fun vehiclesKeepTheirOwnSettings() {
+        val c = ApplicationProvider.getApplicationContext<android.content.Context>(); val s = Settings(c); val a = SavedAdapter("AA", "One", dev.obdash.bt.Radio.CLASSIC); s.adapter(a); s.protocol('6'); s.dashboard(7); s.speed(PollSpeed.FAST); s.dataLog(10); s.logged(setOf("0105")); s.learned(Tune(3), AdapterStats(9))
+        s.newVehicle(2); s.useVehicle(2); assertEquals(a, s.now.adapter); assertNull(s.now.protocol); assertEquals(0L, s.now.lastDashboard); assertEquals(Tune(3), s.tune()); assertTrue(s.fit); assertEquals("shared", 10, s.now.dataLog); assertEquals(Presets.defaultLogged, s.now.logged)
+        s.adapter(a.copy(address = "BB")); s.fit = false; assertEquals(PollSpeed.AUTO, s.now.speed); assertEquals(Tune(), s.tune())
+        s.useVehicle(1); assertEquals(a, s.now.adapter); assertEquals('6', s.now.protocol); assertEquals(7L, s.now.lastDashboard); assertEquals(PollSpeed.FAST, s.now.speed); assertEquals(setOf("0105"), s.now.logged); assertEquals(AdapterStats(9), s.stats()); assertEquals(1L, Settings(c).now.vehicle)
+        s.useVehicle(2); assertEquals("BB", Settings(c).now.adapter!!.address); s.useVehicle(1); s.dropVehicle(2); s.useVehicle(2); assertNull(s.now.adapter)
+    }
+    @Test fun recordingsAndFilesCarryTheVehiclesName() = runBlocking {
+        val r = rec(); r.vehicle = "Ram 4.7L / work"; val s = db.dao().session(r.start())!!; assertEquals("Ram 4.7L / work", s.vehicle); assertTrue(Export.fileName(s, "csv"), Export.fileName(s, "csv").endsWith("-Ram-4.7L-work.csv")); assertFalse(Export.fileName(s.copy(vehicle = ""), "csv").contains("Ram"))
+        db.dao().addAll(listOf(Dashboard.of("a", 0, emptyList()), Dashboard.of("b", 0, emptyList(), vehicle = 2))); assertEquals(listOf("b"), db.dao().dashboardsNow(2).map { it.name }); db.dao().deleteDashboards(2); assertEquals(listOf("a"), db.dao().dashboardsNow().map { it.name })
+    }
+    @Test fun updatingFrom02KeepsEverything() = runBlocking {
+        val c = ApplicationProvider.getApplicationContext<android.content.Context>(); c.deleteDatabase("old.db")
+        // The tables exactly as 0.2 made them.
+        c.openOrCreateDatabase("old.db", 0, null).use { o -> for (q in listOf("CREATE TABLE dashboards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, widgets TEXT NOT NULL)",
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, auto INTEGER NOT NULL, demo INTEGER NOT NULL, adapter TEXT NOT NULL, protocol TEXT NOT NULL, logEvery INTEGER NOT NULL DEFAULT 0, filedTo INTEGER NOT NULL DEFAULT 0, parts INTEGER NOT NULL DEFAULT 0, filed INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE samples (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, t INTEGER NOT NULL, sensor TEXT NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, FOREIGN KEY(sessionId) REFERENCES sessions(id) ON UPDATE NO ACTION ON DELETE CASCADE)", "CREATE INDEX index_samples_sessionId_sensor_t ON samples (sessionId, sensor, t)",
+            "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, t INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, FOREIGN KEY(sessionId) REFERENCES sessions(id) ON UPDATE NO ACTION ON DELETE CASCADE)", "CREATE INDEX index_events_sessionId ON events (sessionId)",
+            "CREATE TABLE scans (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, takenAt INTEGER NOT NULL, demo INTEGER NOT NULL, body TEXT NOT NULL)", "CREATE TABLE logfiles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, name TEXT NOT NULL, uri TEXT NOT NULL, bytes INTEGER NOT NULL, createdAt INTEGER NOT NULL, uploaded INTEGER NOT NULL)",
+            "CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, at INTEGER NOT NULL, demo INTEGER NOT NULL, zeroTo60 REAL, eighth REAL, eighthMph REAL, quarter REAL, quarterMph REAL)",
+            "INSERT INTO dashboards (name, position, widgets) VALUES ('Ram 4.7L', 0, '[]')", "INSERT INTO sessions (startedAt, auto, demo, adapter, protocol) VALUES (5, 1, 0, 'x', 'y')", "INSERT INTO samples (sessionId, t, sensor, value, unit) VALUES (1, 3, '010C', 700, 'rpm')")) o.execSQL(q); o.version = 2 }
+        val n = Db.open(c, "old.db"); assertEquals("Ram 4.7L" to 1L, n.dao().dashboardsNow(1).single().let { it.name to it.vehicle }); assertEquals("", n.dao().session(1)!!.vehicle); assertEquals(1, n.dao().page(1, 9, 0).size); n.close()
+    }
     @Test fun lockedAndOverlappingMovesAreRefused() {
         val w = Presets.ram()[1].second; assertNull(Grid.place(w, w[0].id, Cell(0, 3, 12, 6), false))
         val one = listOf(w[0]); assertEquals(Cell(0, 18, 12, 6), Grid.place(one, w[0].id, Cell(-5, 99, 40, 6), false)!![0].portrait); assertEquals(w[0].landscape, Grid.place(one, w[0].id, Cell(0, 3, 6, 6), false)!![0].landscape)

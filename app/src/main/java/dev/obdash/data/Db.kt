@@ -19,9 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "dashboards")
-data class Dashboard(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val position: Int, val widgets: String) {
+data class Dashboard(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val position: Int, val widgets: String, @ColumnInfo(defaultValue = "1") val vehicle: Long = 1) {
     fun parsed(): List<Widget> = json.decodeFromString(widgets)
-    companion object { fun of(name: String, position: Int, w: List<Widget>, id: Long = 0) = Dashboard(id, name, position, json.encodeToString(w)) }
+    companion object { fun of(name: String, position: Int, w: List<Widget>, id: Long = 0, vehicle: Long = 1) = Dashboard(id, name, position, json.encodeToString(w), vehicle) }
 }
 
 @Entity(tableName = "sessions")
@@ -31,6 +31,8 @@ data class Session(
     /** Minutes per log file, 0 for none; how far files have been written, how many, and whether that is finished. */
     @ColumnInfo(defaultValue = "0") val logEvery: Int = 0, @ColumnInfo(defaultValue = "0") val filedTo: Long = 0,
     @ColumnInfo(defaultValue = "0") val parts: Int = 0, @ColumnInfo(defaultValue = "0") val filed: Boolean = false,
+    /** The vehicle's name at the time, empty if it had none. */
+    @ColumnInfo(defaultValue = "") val vehicle: String = "",
 )
 
 /** [t] is milliseconds since the session started, from a clock that never jumps. */
@@ -52,12 +54,14 @@ data class LogFile(@PrimaryKey(autoGenerate = true) val id: Long = 0, val sessio
 @Entity(tableName = "runs")
 data class RunRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val at: Long, val demo: Boolean, val zeroTo60: Double?, val eighth: Double?, val eighthMph: Double?, val quarter: Double?, val quarterMph: Double?)
 
-data class SessionInfo(val id: Long, val startedAt: Long, val endedAt: Long?, val auto: Boolean, val demo: Boolean, val samples: Int, val lastT: Long?, val drops: Int)
+data class SessionInfo(val id: Long, val startedAt: Long, val endedAt: Long?, val auto: Boolean, val demo: Boolean, val samples: Int, val lastT: Long?, val drops: Int, val vehicle: String)
 data class SensorCount(val sensor: String, val n: Int, val unit: String)
 
 @Dao
 interface ObdDao {
-    @Query("SELECT * FROM dashboards ORDER BY position, id") fun dashboards(): Flow<List<Dashboard>>
+    @Query("SELECT * FROM dashboards WHERE vehicle = :v ORDER BY position, id") fun dashboards(v: Long): Flow<List<Dashboard>>
+    @Query("SELECT * FROM dashboards WHERE vehicle = :v ORDER BY position, id") suspend fun dashboardsNow(v: Long): List<Dashboard>
+    @Query("DELETE FROM dashboards WHERE vehicle = :v") suspend fun deleteDashboards(v: Long)
     @Query("SELECT * FROM dashboards ORDER BY position, id") suspend fun dashboardsNow(): List<Dashboard>
     @Upsert suspend fun save(d: Dashboard): Long
     @Insert suspend fun addAll(d: List<Dashboard>)
@@ -69,7 +73,7 @@ interface ObdDao {
     @Query("SELECT * FROM sessions WHERE id = :id") suspend fun session(id: Long): Session?
     @Query("SELECT * FROM sessions WHERE endedAt IS NULL ORDER BY id DESC") suspend fun open(): List<Session>
     @Query("DELETE FROM sessions WHERE id = :id") suspend fun deleteSession(id: Long)
-    @Query("""SELECT s.id, s.startedAt, s.endedAt, s.auto, s.demo, (SELECT COUNT(*) FROM samples WHERE sessionId = s.id) AS samples,
+    @Query("""SELECT s.id, s.startedAt, s.endedAt, s.auto, s.demo, s.vehicle, (SELECT COUNT(*) FROM samples WHERE sessionId = s.id) AS samples,
         (SELECT MAX(t) FROM samples WHERE sessionId = s.id) AS lastT, (SELECT COUNT(*) FROM events WHERE sessionId = s.id AND kind = 'disconnect') AS drops
         FROM sessions s ORDER BY s.startedAt DESC""") fun sessions(): Flow<List<SessionInfo>>
 
@@ -102,7 +106,7 @@ interface ObdDao {
     @Query("SELECT * FROM scans ORDER BY takenAt DESC LIMIT 50") fun scans(): Flow<List<ScanRow>>
 }
 
-@Database(entities = [Dashboard::class, Session::class, SampleRow::class, EventRow::class, ScanRow::class, LogFile::class, RunRow::class], version = 2)
+@Database(entities = [Dashboard::class, Session::class, SampleRow::class, EventRow::class, ScanRow::class, LogFile::class, RunRow::class], version = 3)
 abstract class Db : RoomDatabase() {
     abstract fun dao(): ObdDao
     companion object {
@@ -112,6 +116,10 @@ abstract class Db : RoomDatabase() {
             db.execSQL("CREATE TABLE IF NOT EXISTS logfiles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, name TEXT NOT NULL, uri TEXT NOT NULL, bytes INTEGER NOT NULL, createdAt INTEGER NOT NULL, uploaded INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, at INTEGER NOT NULL, demo INTEGER NOT NULL, zeroTo60 REAL, eighth REAL, eighthMph REAL, quarter REAL, quarterMph REAL)")
         } }
-        fun open(c: Context, name: String = "obd.db") = Room.databaseBuilder(c, Db::class.java, name).addMigrations(V2).build()
+        /** 0.2 to 0.3: vehicles. What exists belongs to the first one. */
+        val V3 = object : Migration(2, 3) { override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE dashboards ADD COLUMN vehicle INTEGER NOT NULL DEFAULT 1"); db.execSQL("ALTER TABLE sessions ADD COLUMN vehicle TEXT NOT NULL DEFAULT ''")
+        } }
+        fun open(c: Context, name: String = "obd.db") = Room.databaseBuilder(c, Db::class.java, name).addMigrations(V2, V3).build()
     }
 }
