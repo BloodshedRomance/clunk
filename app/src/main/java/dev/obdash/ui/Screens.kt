@@ -164,7 +164,7 @@ fun HistoryScreen(core: Core, back: () -> Unit, open: (Long) -> Unit) {
         LazyColumn { items(list ?: emptyList(), { it.id }) { s -> val live = cur?.id == s.id
             Card(Modifier.clickable { open(s.id) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) {
                 Text(date(s.startedAt) + if (s.demo) " · DEMO" else "", color = Ink)
-                val m = (s.lastT ?: 0) / 1000; Text(listOfNotNull(if (live) "Recording now" else null, "%d:%02d long".format(m / 60, m % 60), "${s.samples} readings", if (s.auto) "automatic" else null, if (s.drops > 0) "${s.drops} disconnects" else null).joinToString(" · "), color = Ink2, fontSize = 13.sp) }
+                val m = (s.lastT ?: 0) / 1000; Text(listOfNotNull(if (live) "Recording now" else null, "%d:%02d long".format(m / 60, m % 60), "${s.samples} readings", if (s.auto) "automatic" else null, if (s.drops > 0) "${s.drops} disconnects" else null, s.vehicle.ifEmpty { null }).joinToString(" · "), color = Ink2, fontSize = 13.sp) }
                 if (!live) TextButton({ if (sure == s.id) core.launch { core.dao.deleteSession(s.id) } else sure = s.id }) { Text(if (sure == s.id) "Tap to confirm" else "Delete", color = if (sure == s.id) Color(0xFFEB6263) else Ink2) } } }
         } }
     }
@@ -176,6 +176,9 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
     @Composable fun toggle(t: String, d: String, on: Boolean, set: (Boolean) -> Unit) = Card(Modifier.clickable { set(!on) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t, color = Ink); Text(d, color = Ink2, fontSize = 13.sp) }; Switch(on, null) } }
     Titled("Settings", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
+        val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val cur = vs.firstOrNull { it.id == p.vehicle }
+        Card(Modifier.clickable { go("vehicles") }) { Text("Vehicles", color = Ink); Text(cur?.name.orEmpty().ifEmpty { "Optional. Name yours, read its VIN, or add another." } + if (vs.size > 1) ", ${vs.size} in total" else "", color = Ink2, fontSize = 13.sp) }
+        AdapterHealthCard(core)
         SpeedCard(core)
         DataLogCard(core)
         toggle("Record trips automatically", "Starts when the engine runs and stops a minute after it is off. The app has to be opened once per drive, on the phone or on Android Auto.", p.autoLog, core.settings::autoLog)
@@ -184,6 +187,6 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         GpsCard(core); UploadCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
-        Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     } }
 }

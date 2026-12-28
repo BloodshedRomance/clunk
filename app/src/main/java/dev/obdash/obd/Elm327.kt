@@ -30,7 +30,7 @@ class NotAnElm(message: String) : IOException(message)
  */
 object ReadOnly {
     private val at = Regex("AT(Z|E0|L0|S0|H1|AT1|CAF1|I|DPN|RV|SPA?[0-9A-C]|SH7(DF|E[0-7]))")
-    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}")
+    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|0902")
     fun allows(cmd: String) = at.matches(cmd) || obd.matches(cmd)
 }
 
@@ -54,8 +54,8 @@ data class CodeScan(
 )
 
 /** How hard the adapter is worked. Some cheap ones drop Bluetooth when asked for a lot without a pause. */
-enum class PollSpeed(val label: String, val batch: Int, val pauseMs: Long) { GENTLE("Gentle", 1, 150), NORMAL("Normal", 3, 100), FAST("Fast", 6, 0);
-    val slower get() = entries.getOrNull(ordinal - 1) }
+enum class PollSpeed(val label: String, val step: Step?) { /** Finds its own speed, see [Tuner]. */ AUTO("Auto", null), GENTLE("Gentle", Step(1, 150)), NORMAL("Normal", Step(3, 100)), FAST("Fast", Step(6, 0));
+    val slower get() = when (this) { FAST -> NORMAL; NORMAL -> GENTLE; else -> null } }
 
 class Elm327(private val t: Transport) {
     /** Rest between an answer and the next request. */
@@ -63,6 +63,8 @@ class Elm327(private val t: Transport) {
     var requests = 0; private set
     /** How many sensors the latest reading request asked for. */
     var lastBatch = 0; private set
+    /** The largest request this adapter has answered since connecting. */
+    var provenBatch = 0; private set
     private val buf = StringBuilder()
     var protocol: Char = '0'; private set
     var adapterId = ""; private set
@@ -72,12 +74,12 @@ class Elm327(private val t: Transport) {
     private var penalty = FIRST_PENALTY
     private var suffixOk = true
 
-    suspend fun command(cmd: String, timeoutMs: Long = 4000): String {
+    suspend fun command(cmd: String, timeoutMs: Long = 4000, lateMs: Long = 6000): String {
         require(ReadOnly.allows(cmd)) { "Blocked: $cmd is not a read command" }
-        return send(cmd, timeoutMs)
+        return send(cmd, timeoutMs, lateMs)
     }
 
-    private suspend fun send(cmd: String, timeoutMs: Long): String {
+    private suspend fun send(cmd: String, timeoutMs: Long, lateMs: Long = 6000): String {
         if (pauseMs > 0) delay(pauseMs)
         requests++
         while (true) { val r = t.incoming.tryReceive(); if (r.isClosed) throw LinkLost("Link closed", r.exceptionOrNull()); if (r.isFailure) break }
@@ -88,7 +90,7 @@ class Elm327(private val t: Transport) {
         } catch (e: TimeoutCancellationException) {
             // Stop whatever it is doing and swallow the late answer, so it cannot be taken for the next one.
             t.send("\r")
-            try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw AdapterFroze(e2) }
+            try { readPrompt(lateMs) } catch (e2: TimeoutCancellationException) { throw AdapterFroze(e2) }
             "STOPPED"
         }
     }
@@ -153,7 +155,10 @@ class Elm327(private val t: Transport) {
         // A trailing 1 tells the adapter to stop listening after one frame instead of waiting out its timer.
         val suffix = if (pids.size == 1 && oneEcu && suffixOk) "1" else ""
         val cmd = "01" + pids.joinToString("") { "%02X".format(it) } + suffix
-        val reply = Parser.parse(command(cmd), info.protocol, cmd)
+        // Readings normally take a fraction of a second, so a freeze shows long before the general limit. A bigger request
+        // than it has ever answered is the likeliest cause of one, and gets the least patience.
+        val (wait, late) = if (!info.isCan) 3000L to 3000L else if (pids.size > 3 && pids.size > provenBatch) 1000L to 1000L else 1500L to 2500L
+        val reply = Parser.parse(command(cmd, wait, late), info.protocol, cmd)
         val out = mutableMapOf<Int, IntArray>()
         if (reply is Reply.Data) for (m in reply.messages) for ((p, d) in Parser.pids(m))
             if (p in pids && info.ecuFor(p) == m.ecu) out[p] = d
@@ -161,7 +166,7 @@ class Elm327(private val t: Transport) {
         // Two bad batches in a row may be an adapter that cannot do them, or just a hiccup. So go one at a time for a while
         // and try again, waiting longer each time it keeps failing.
         if (pids.size > 1) {
-            if (out.size == pids.size) { multiFails = 0; penalty = FIRST_PENALTY }
+            if (out.size == pids.size) { provenBatch = maxOf(provenBatch, pids.size); multiFails = 0; penalty = FIRST_PENALTY }
             else if (++multiFails >= 2) { multiFails = 0; singlesLeft = penalty; penalty = minOf(penalty * 2, MAX_PENALTY) }
         } else if (singlesLeft > 0) singlesLeft--
         return out to reply
@@ -209,6 +214,18 @@ class Elm327(private val t: Transport) {
         val out = mutableListOf<Pair<Sensor, Double>>()
         for ((pid, ss) in cat.groupBy { it.pid!! }) { val d = freeze(pid, ecu, info) ?: continue; ss.forEach { s -> s.decode(d)?.let { out += s to it } } }
         return out
+    }
+
+    /** The vehicle's VIN, or null if it does not report one. Newer vehicles send it whole, older ones four characters at a time. */
+    suspend fun readVin(info: AdapterInfo): String? {
+        val r = Parser.parse(command("0902", 8000), info.protocol, "0902") as? Reply.Data ?: return null
+        for ((_, ms) in r.messages.filter { it.bytes.size > 3 && it.bytes[1] == 2 }.groupBy { it.ecu }.toSortedMap()) {
+            val parts = if (info.isCan) ms.take(1) else ms.distinctBy { it.bytes[2] }.sortedBy { it.bytes[2] }
+            if (!info.isCan && parts.map { it.bytes[2] } != (1..5).toList()) continue
+            val s = parts.flatMap { it.bytes.drop(3) }.filter { it in 0x30..0x5A }.joinToString("") { it.toChar().toString() }
+            if (s.length == 17) return s
+        }
+        return null
     }
 
     /** One vehicle-specific value, or null. Leaves the adapter addressing everyone again, whatever happens. */

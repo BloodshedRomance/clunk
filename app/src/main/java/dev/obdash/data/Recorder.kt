@@ -22,6 +22,7 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     /** Minutes per log file, 0 when off. While on, trips start by themselves and every reading is kept. */
     @Volatile var logEvery = 0
     @Volatile var demo = false
+    @Volatile var vehicle = ""
     @Volatile var keys: Set<String> = Presets.defaultLogged
     private var runningSince: Long? = null
     private var stoppedSince: Long? = null
@@ -33,7 +34,7 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     suspend fun start(auto: Boolean = false): Long = lock.withLock { begin(auto) }
     private suspend fun begin(auto: Boolean): Long {
         _now.value?.let { return it.id }
-        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo, adapter = adapter?.id ?: "", protocol = adapter?.protocolName ?: "", logEvery = logEvery))
+        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo, adapter = adapter?.id ?: "", protocol = adapter?.protocolName ?: "", logEvery = logEvery, vehicle = if (demo) "" else vehicle))
         lastData = e; stoppedSince = null; if (!auto) holdOff = false
         _now.value = Recording(id, auto, e, w); mark(e, "start", if (auto) "engine running" else "manual"); flushLocked(); return id
     }

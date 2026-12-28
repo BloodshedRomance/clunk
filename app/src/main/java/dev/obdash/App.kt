@@ -20,6 +20,7 @@ import dev.obdash.data.DataLog
 import dev.obdash.data.DownloadsSink
 import dev.obdash.data.RunRow
 import dev.obdash.data.Upload
+import dev.obdash.data.VehicleStore
 import dev.obdash.obd.Alarms
 import dev.obdash.obd.DtcKind
 import dev.obdash.obd.PerformanceTimer
@@ -41,6 +42,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +63,12 @@ class Core(private val app: Application) {
     val clock = { SystemClock.elapsedRealtime() }
     val settings = Settings(app)
     val dao = Db.open(app).dao()
+    val vehicles = VehicleStore(app)
+    /** The dashboards of the vehicle in use. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val pages = settings.flow.map { it.vehicle }.distinctUntilChanged().flatMapLatest { dao.dashboards(it) }
+    /** True while a dashboard is being edited; a recognized vehicle must not pull it away. */
+    @Volatile var editing = false
     val engine = Engine(scope, clock)
     val recorder = Recorder(dao, clock) { System.currentTimeMillis() }
     val dataLog = DataLog(dao, DownloadsSink(app), { settings.now.uploadUrl.isNotEmpty() }) { recorder.current.value?.let { it.id to clock() - it.startElapsed } }
@@ -75,17 +86,22 @@ class Core(private val app: Application) {
     private val lock = Mutex()
     private var idleSince = 0L
 
+    private val firstRun = !vehicles.saved
     init {
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
-            if (dao.dashboardsNow().isEmpty()) dao.addAll(Presets.ram().mapIndexed { i, (n, w) -> Dashboard.of(n, i, w) })
+            val v = settings.now.vehicle; val had = dao.dashboardsNow(v)
+            // Someone updating from before vehicles existed keeps everything, under the name of the setup they had.
+            vehicles.add("", v); if (firstRun && had.any { it.name == Presets.Page.RAM.label }) vehicles.update(v) { it.copy(name = Presets.Page.RAM.label) }
+            if (had.isEmpty()) { settings.fit = true; startingPage(v) }
         }
         scope.launch { settings.flow.collect { engine.speed = it.speed; engine.batchCap = it.batchCap; recorder.autoLog = it.autoLog; recorder.keys = it.logged; recorder.logEvery = it.dataLog; Sensors.setCustom(it.custom); logTargets() } }
-        scope.launch { dao.dashboards().collect { l -> warnings = l.flatMap { it.parsed() }.filter { it.warnLow != null || it.warnHigh != null }; logTargets() } }
+        scope.launch { pages.collect { l -> warnings = l.flatMap { it.parsed() }.filter { it.warnLow != null || it.warnHigh != null }; logTargets() } }
         scope.launch { recorder.current.collect { logTargets() } }
-        scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); if (ev is EngineEvent.Up) logTargets(); recorder.on(ev); if (ev is EngineEvent.Reading) react(ev.sample) } }
+        scope.launch { combine(settings.flow, vehicles.flow) { p, l -> l.firstOrNull { it.id == p.vehicle }?.name.orEmpty() }.collect { recorder.vehicle = it } }
+        scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); if (ev is EngineEvent.Up) { logTargets(); if (!_demo.value) arrived() }; recorder.on(ev); if (ev is EngineEvent.Reading) react(ev.sample) } }
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) engine.retryNow() }
         }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
@@ -109,6 +125,41 @@ class Core(private val app: Application) {
         if (s.key == "010D" && timing) timer.add(s.elapsed, s.value)?.let { r -> scope.launch { dao.add(RunRow(at = System.currentTimeMillis(), demo = _demo.value, zeroTo60 = r.zeroTo60, eighth = r.eighth, eighthMph = r.eighthMph, quarter = r.quarter, quarterMph = r.quarterMph)) } }
         val w = warnings.filter { s.key in it.sensors }
         if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { warnSound() }
+    }
+
+    private suspend fun startingPage(v: Long) = dao.addAll(listOf(Dashboard.of("Dashboard", 0, Presets.basic(), vehicle = v)))
+
+    /** Just connected: fit an untouched starting page to the vehicle, once, and look for a known VIN if asked to. */
+    private suspend fun arrived() {
+        val i = engine.info.value ?: return; val v = settings.now.vehicle
+        if (settings.fit && i.supported.isNotEmpty()) { settings.fit = false; val start = Dashboard.of("", 0, Presets.basic()).widgets
+            dao.dashboardsNow(v).filter { it.widgets == start }.forEach { d -> val w = Presets.fit(d.parsed(), i.supported, catalog(), true); if (w.isNotEmpty() && w != d.parsed()) dao.save(Dashboard.of(d.name, d.position, w, d.id, v)) } }
+        if (settings.now.byVin && vehicles.flow.value.size > 1) scope.launch {
+            val vin = try { engine.readVin() } catch (e: java.io.IOException) { null } ?: return@launch
+            vehicles.flow.value.firstOrNull { it.vin == vin }?.let { if (!editing && settings.now.vehicle == v && it.id != v) switchVehicle(it.id) }
+        }
+    }
+
+    /** Tests put a simulated adapter here in place of Bluetooth. */
+    @androidx.annotation.VisibleForTesting @Volatile var stand: dev.obdash.obd.Transport? = null
+    private val moving = Mutex()
+    suspend fun switchVehicle(id: Long): Unit = moving.withLock {
+        if (id == settings.now.vehicle || vehicles.get(id) == null) return
+        recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle()
+        if (dao.dashboardsNow(id).isEmpty()) { settings.fit = true; startingPage(id) }
+        if (settings.now.adapter != null) { connect(); ensureRunning() }
+    }
+    suspend fun addVehicle(name: String) { val id = vehicles.add(name); startingPage(id); settings.newVehicle(id); switchVehicle(id) }
+    /** Deletes a vehicle with its dashboards. Recordings are kept. The last one cannot be deleted. */
+    suspend fun deleteVehicle(id: Long) {
+        val other = vehicles.flow.value.firstOrNull { it.id != id } ?: return
+        if (id == settings.now.vehicle) switchVehicle(other.id)
+        vehicles.remove(id); dao.deleteDashboards(id); settings.dropVehicle(id)
+    }
+    /** Adds a ready-made page at the end. */
+    suspend fun addDashboard(p: Presets.Page) {
+        val v = settings.now.vehicle; val l = dao.dashboardsNow(v); val name = if (p == Presets.Page.BLANK || p == Presets.Page.BASIC) "Dashboard ${l.size + 1}" else p.label
+        dao.save(Dashboard.of(name, (l.maxOfOrNull { it.position } ?: -1) + 1, Presets.page(p, engine.info.value?.supported, catalog()), vehicle = v))
     }
 
     /** Switches the data log. A trip that only existed for it ends; any other recording carries on without files. */
@@ -146,13 +197,19 @@ class Core(private val app: Application) {
     private suspend fun connect() = lock.withLock {
         recorder.demo = _demo.value
         if (engine.running) return@withLock
+        if (_demo.value) engine.remember(dev.obdash.obd.Tune(), dev.obdash.obd.AdapterStats()) else engine.remember(settings.tune(), settings.stats())
         if (!_demo.value) recorder.recover()
+        engine.speed = settings.now.speed; engine.batchCap = settings.now.batchCap
         engine.savedProtocol = if (_demo.value) null else settings.now.protocol
         if (_demo.value) { val sim = SimAdapter(clock); engine.start { sim } }
-        else engine.start { val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
+        else engine.start { stand?.let { return@start it }; val a = settings.now.adapter ?: throw BlockedException("No adapter chosen"); Bt.open(app, a.address, a.radio, a.addressType, settings::addressType) }
     }
 
-    private suspend fun disconnect() = lock.withLock { engine.stop() }
+    private suspend fun disconnect() = lock.withLock { val was = engine.running; engine.stop(); if (was) keepLearned(0) }
+    private var learnedAt = 0L
+    private fun keepLearned(every: Long) { val now = clock(); if (!_demo.value && now - learnedAt >= every) { learnedAt = now; settings.learned(engine.tune.value, engine.stats.value) } }
+    /** Forgets what was learned about the adapter, for one that was reseated or replaced by a twin. */
+    fun startOver() { engine.remember(dev.obdash.obd.Tune(), dev.obdash.obd.AdapterStats()); if (!_demo.value) settings.forgetLearned() else engine.batchCap = 6 }
 
     /** Frees the adapter so setup can talk to it. */
     suspend fun release() { recorder.stop(false); disconnect() }
@@ -192,7 +249,7 @@ class Core(private val app: Application) {
 
     private var filing: kotlinx.coroutines.Job? = null
     private suspend fun tick() {
-        recorder.tick(); gps.set(settings.now.gps)
+        recorder.tick(); gps.set(settings.now.gps); if (engine.running) keepLearned(15_000)
         // On its own, so that writing a long file never holds up the readings.
         if (filing?.isActive != true) filing = scope.launch { if (dataLog.tick(clock()) > 0) upload() }
     }

@@ -17,7 +17,9 @@ object Export {
     private const val PAGE = 5000
 
     fun fileName(s: Session, ext: String) = (if (s.demo) "DEMO-" else "") + "obd-" +
-        DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(s.startedAt)) + "." + ext
+        DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(s.startedAt)) + label(s.vehicle) + "." + ext
+    /** A vehicle's name in a form every file system accepts. */
+    private fun label(v: String) = v.replace(Regex("[^\\p{L}\\p{N}.]+"), "-").trim('-', '.').take(40).let { if (it.isEmpty()) "" else "-$it" }
 
     private suspend fun rows(dao: ObdDao, id: Long, each: (SampleRow) -> Unit) { var o = 0; while (true) { val p = dao.page(id, PAGE, o); p.forEach(each); if (p.size < PAGE) return; o += PAGE } }
 
@@ -50,7 +52,7 @@ object Export {
         val s = dao.session(id)!!
         out.bufferedWriter().use { w ->
             w.write("{\"format\":\"obd-dash-1\",\"demo\":${s.demo},\"started_utc\":${q(Instant.ofEpochMilli(s.startedAt).toString())},\"ended_utc\":${s.endedAt?.let { q(Instant.ofEpochMilli(it).toString()) }},")
-            w.write("\"adapter\":${q(s.adapter)},\"protocol\":${q(s.protocol)},\n\"sensors\":{")
+            w.write("\"vehicle\":${q(s.vehicle)},\"adapter\":${q(s.adapter)},\"protocol\":${q(s.protocol)},\n\"sensors\":{")
             w.write(dao.sensors(id).joinToString(",") { "${q(it.sensor)}:{\"name\":${q(names(it.sensor))},\"unit\":${q(it.unit)},\"count\":${it.n}}" })
             w.write("},\n\"events\":["); w.write(dao.events(id).joinToString(",") { "{\"t_ms\":${it.t},\"kind\":${q(it.kind)},\"detail\":${q(it.detail)}}" })
             w.write("],\n\"samples\":["); var first = true

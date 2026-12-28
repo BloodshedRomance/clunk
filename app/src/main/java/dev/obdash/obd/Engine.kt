@@ -58,6 +58,16 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private val tasks = Channel<Task>(Channel.UNLIMITED)
     @Volatile var savedProtocol: Char? = null
     @Volatile var speed = PollSpeed.FAST
+    /** Automatic speed's memory of this adapter, and how the adapter has behaved. Both are saved by the app. */
+    private val _tune = MutableStateFlow(Tune()); val tune: StateFlow<Tune> = _tune
+    @Volatile private var tuner = Tuner { _tune.value = it }
+    private val _stats = MutableStateFlow(AdapterStats()); val stats: StateFlow<AdapterStats> = _stats
+    /** Call while stopped, or to start over. */
+    fun remember(t: Tune, s: AdapterStats) { tuner = Tuner(t) { _tune.value = it }; _tune.value = t; _stats.value = s }
+    /** A different vehicle: what the last one supported no longer applies. Call while stopped. */
+    fun forgetVehicle() { _info.value = null; live.clear() }
+    private fun count(f: (AdapterStats) -> AdapterStats) { _stats.value = f(_stats.value) }
+    private fun speedName() = if (speed == PollSpeed.AUTO) "auto speed, step ${tuner.tune.level + 1}" else "${speed.label.lowercase()} speed"
     /** The most sensors this adapter takes in one request. Some freeze on six, so that is learned and kept. */
     @Volatile var batchCap = 6
     @Volatile var onBatchCap: (Int) -> Unit = {}
@@ -77,6 +87,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     }
     suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, System.currentTimeMillis()) }
     suspend fun health(): Health = onLink("health check") { e, i -> e.health(i) }
+    suspend fun readVin(): String? = onLink<List<String>>("VIN request") { e, i -> listOfNotNull(e.readVin(i)) }.firstOrNull()
     /** Null when cleared, otherwise why not. */
     suspend fun clearCodes(): String? = onLink<List<String>>("request") { e, i -> listOfNotNull(e.clearCodes(i)) }.firstOrNull()
 
@@ -84,7 +95,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     suspend fun external(s: Sample) = publish(s)
 
     private suspend fun run(open: () -> Transport) {
-        var attempt = 0; var quickDrops = 0; var upAt = 0L; var used = speed
+        var attempt = 0; var quickDrops = 0; var upAt = 0L; var used = speed; var usedName = ""
         while (true) {
             var t: Transport? = null; var why: String; var up = false; var elm: Elm327? = null; var before = 0; var tooMany = false
             _link.value = Link.Connecting(++attempt)
@@ -99,9 +110,9 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                         withTimeoutOrNull(5000) { kick.receive() }
                         continue
                     }
-                    savedProtocol = info.protocol; _info.value = info; attempt = 0; up = true; upAt = clock(); used = speed; before = elm.requests
+                    savedProtocol = info.protocol; _info.value = info; attempt = 0; up = true; upAt = clock(); used = speed; usedName = speedName(); before = elm.requests; tuner.connected(clock())
                     _link.value = Link.Connected(info); _events.emit(EngineEvent.Up(info, clock()))
-                    val lost = try { poll(elm, info) } catch (e: AdapterRestarted) { e.message!! }
+                    val lost = try { poll(elm, info) } catch (e: AdapterRestarted) { count { it.copy(restarts = it.restarts + 1) }; tuner.errors(clock(), 1); e.message!! }
                     up = false; down(lost)
                     _link.value = Link.NoVehicle(lost, elm.batteryVolts())
                     elm.reset() // Reconnect from a clean start; if the adapter itself is stuck this fails and Bluetooth is reopened.
@@ -109,11 +120,13 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             } catch (e: CancellationException) { t?.close(); if (up) down("Stopped"); throw e
             } catch (e: BlockedException) { why = e.message!!; t?.close(); _link.value = Link.Blocked(why); kick.receive(); continue
             } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName
-                if (e is AdapterFroze && up && (elm?.lastBatch ?: 0) > SAFE_BATCH) { tooMany = true; batchCap = SAFE_BATCH; onBatchCap(SAFE_BATCH) } }
+                if (up) { val n = elm?.lastBatch ?: 0; usedName = speedName()
+                    if (e is AdapterFroze && n > SAFE_BATCH && n > elm!!.provenBatch) { tooMany = true; batchCap = SAFE_BATCH; onBatchCap(SAFE_BATCH) }
+                    else { count { if (e is AdapterFroze) it.copy(freezes = it.freezes + 1) else it.copy(drops = it.drops + 1) }; if (speed == PollSpeed.AUTO) tuner.lost(clock()) } } }
             t?.close()
             if (up) {
                 val ms = clock() - upAt
-                down("$why (after ${ms / 1000} s and ${(elm?.requests ?: 0) - before} requests at ${used.label.lowercase()} speed)")
+                down("$why (after ${ms / 1000} s and ${(elm?.requests ?: 0) - before} requests at $usedName)")
                 // One quick drop can be a key turned off or a phone carried away. Two in a row look like an overworked adapter.
                 if (ms >= QUICK_DROP_MS || tooMany) quickDrops = 0 else if (++quickDrops >= 2) { quickDrops = 0
                     if (speed == used) speed.slower?.let { speed = it; onSlower(it) } }
@@ -133,12 +146,13 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private suspend fun poll(elm: Elm327, info: AdapterInfo): String {
         var cat = Sensors.catalog(info.fourBanks); val byPid = cat.values.filter { it.pid != null }.groupBy { it.pid!! }
         val planner = Planner<Int>(); val extra = Planner<String>()
+        var damaged = 0 // Bad replies count only once a good one follows; at the end of a drive they just mean the key is off.
         var failingSince: Long? = null // When the current unbroken run of failed requests began.
         fun pids(keys: Collection<String>): Set<Int> = keys.asSequence().mapNotNull { cat[it] }
             .flatMap { s -> if (s.isDerived) s.inputs.asSequence().mapNotNull { cat[it]?.pid } else sequenceOf(s.pid) }.filterNotNull()
             .filter { it in info.supported }.toSet()
         while (true) {
-            cat = Sensors.catalog(info.fourBanks); val pace = speed; elm.pauseMs = pace.pauseMs
+            cat = Sensors.catalog(info.fourBanks); val pace = speed.step ?: tuner.step(batchCap); elm.pauseMs = pace.pauseMs
             tasks.tryReceive().getOrNull()?.let { k -> try { k.run(elm, info) } catch (e: Exception) { k.fail(LinkLost("Connection lost", e)); throw e } }
             val visible = pids(visibleBy.values.flatten())
             // With nothing to read, ask for engine speed once in a while so a dropped link is still noticed.
@@ -152,7 +166,9 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             if (ask.isEmpty()) { delay(20); continue }
             val askedAt = clock(); planner.asked(ask, askedAt)
             val (got, reply) = elm.read(ask, info)
-            val now = clock()
+            val now = clock(); if (reply is Reply.Garbled || reply is Reply.BusError) damaged++
+            count { it.copy(requests = it.requests + 1, errors = it.errors + if (got.isNotEmpty()) damaged else 0) }
+            if (got.isNotEmpty()) { if (speed == PollSpeed.AUTO) { if (damaged > 0) tuner.errors(now, damaged) else tuner.clean(now, batchCap) }; damaged = 0 }
             val alreadyFailing = failingSince != null
             if (got.isEmpty()) {
                 val since = failingSince ?: askedAt.also { failingSince = it }

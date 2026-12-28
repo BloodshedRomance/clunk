@@ -6,12 +6,13 @@ Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suc
 
 An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters. Free, no ads, no accounts, works offline.
 
-**Status: early.** Tested on an emulated Android 17 phone against a simulated adapter. It has not been confirmed on a real vehicle yet. Built with [Claude Code](https://claude.com/claude-code) for a 2007 Ram 1500 4.7L; the preset dashboards assume a two-bank engine with four O2 sensors.
+**Status: early.** Developed on a 2007 Ram 1500 4.7L with cheap ELM327 adapters, and tested on an emulated phone against simulated vehicles. No other vehicle has been tried yet. Built with [Claude Code](https://claude.com/claude-code).
 
 ## What it does
-- Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock.
+- Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock. Start with a general page that adapts to your vehicle, and add ready-made ones for fuel trims, O2 sensors or a Ram 4.7L.
 - Reconnects on its own after setup. Old readings are shown with their age, never as current. A connection counts as lost after about 10 seconds without a usable reply, so short hiccups do not end it.
-- Polling speed: Gentle, Normal or Fast. Some cheap adapters drop Bluetooth when worked too hard; after two quick drops in a row the app slows down by itself.
+- Made for cheap adapters: finds the speed yours can handle, keeps the gauges on screen quick while logging, and shows whether the adapter itself is misbehaving. Fixed speeds are there too.
+- Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
 - Data log: every available sensor, saved as CSV every 1, 5 or 10 minutes.
 - Graphs: summary, fuel trim maps by rpm and load, any sensor against another, PDF.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
@@ -42,7 +43,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
 ## Rules the code keeps
 - `ReadOnly` in `Elm327.kt` lists every command ordinary code can send. Clearing codes (mode 04) is not on it: `clearCodes()` is the only way, it needs a confirmation, saves a scan first and refuses unless the engine is confirmed off.
 - Nothing is estimated. Fuel economy, torque and horsepower appear only if the vehicle itself reports fuel flow or torque.
-- The only network connection is the log upload, to an address you enter. GPS is off until switched on.
+- It goes online only to upload logs to an address you enter, and to look up a VIN with NHTSA when you tap that button. The VIN is never put in recordings, logs or uploads. GPS is off until switched on.
 - Unreadable or missing replies never become values. Gaps are recorded as disconnect events and break chart lines.
 - "Vehicle did not answer" is never shown as "no codes".
 - Demo mode is chosen by hand, labelled on every screen and in every export, and forgotten when the app closes.

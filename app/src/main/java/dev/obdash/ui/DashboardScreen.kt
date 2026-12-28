@@ -56,7 +56,13 @@ private class Draft(val dashboard: Dashboard, widgets: List<Widget>) { var widge
 
 @Composable
 fun DashboardScreen(core: Core, go: (String) -> Unit) {
-    val list by core.dao.dashboards().collectAsStateWithLifecycle(null)
+    val prefs by core.settings.flow.collectAsStateWithLifecycle(); key(prefs.vehicle) { Pages(core, prefs.vehicle, go) }
+}
+
+@Composable
+private fun Pages(core: Core, vehicle: Long, go: (String) -> Unit) {
+    // The flow can still hold the last vehicle's pages for a moment after switching.
+    val list = core.pages.collectAsStateWithLifecycle(null).value?.takeIf { l -> l.isNotEmpty() && l.all { it.vehicle == vehicle } }
     val pages = list?.map { it to remember(it.widgets) { it.parsed() } } ?: return
     val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var draft by remember { mutableStateOf<Draft?>(null) }; var config by remember { mutableStateOf<Widget?>(null) }; var adding by remember { mutableStateOf(false) }
@@ -71,14 +77,14 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
         if (draft == null) core.settings.dashboard(p.first.id)
         core.engine.show("phone", (draft?.widgets ?: p.second).filter { it.cell(land) != Presets.HIDDEN }.flatMap { it.sensors }.toSet())
     }
-    fun save() { val d = draft ?: return; scope.launch { core.dao.save(Dashboard.of(d.name.ifBlank { "Dashboard" }, d.dashboard.position, d.widgets, d.dashboard.id)); draft = null } }
+    DisposableEffect(draft != null) { core.editing = draft != null; onDispose { core.editing = false } }
+    var choosing by remember { mutableStateOf(false) }; var renaming by remember { mutableStateOf<Dashboard?>(null) }
+    fun save() { val d = draft ?: return; scope.launch { core.dao.save(Dashboard.of(d.name.ifBlank { "Dashboard" }, d.dashboard.position, d.widgets, d.dashboard.id, d.dashboard.vehicle)); draft = null } }
     BackHandler(draft != null) { draft = null }
 
     Column(Modifier.fillMaxSize()) {
         val d = draft
-        if (d == null) StatusBar(core, pages.getOrNull(pager.currentPage)?.first?.name ?: "", go) {
-            scope.launch { val n = pages.size; core.dao.save(Dashboard.of("Dashboard ${n + 1}", (pages.maxOfOrNull { it.first.position } ?: 0) + 1, emptyList())); jumpTo = n }
-        } else EditBar(d, land, { draft = null }, { adding = true }, ::save, if (pages.size > 1) ({ scope.launch { core.dao.deleteDashboard(d.dashboard.id); draft = null } }) else null)
+        if (d == null) StatusBar(core, pages.getOrNull(pager.currentPage)?.first?.name ?: "", go, { renaming = pages.getOrNull(pager.currentPage)?.first }) { choosing = true } else EditBar(d, land, { draft = null }, { adding = true }, ::save, if (pages.size > 1) ({ scope.launch { core.dao.deleteDashboard(d.dashboard.id); draft = null } }) else null)
         HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = d == null, key = { pages[it].first.id }) { i ->
             val (dash, saved) = pages[i]; val editing = d != null && d.dashboard.id == dash.id
             PageView(core, if (editing) d.widgets else saved, land, if (editing) d else null, Modifier.fillMaxSize().pointerInput(dash, editing) {
@@ -98,6 +104,10 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
             repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(Colors.STALE))) }
         }
     }
+    if (choosing) AlertDialog({ choosing = false }, { TextButton({ choosing = false }) { Text("Cancel") } }, title = { Text("Add dashboard") }, text = { Column {
+        Presets.Page.entries.forEach { p -> TextButton({ choosing = false; val n = pages.size; scope.launch { core.addDashboard(p); jumpTo = n } }, Modifier.fillMaxWidth()) { Text(p.label, Modifier.fillMaxWidth()) } }
+        Text("Sensors your vehicle does not report are left out.", color = Ink2, fontSize = 13.sp) } })
+    renaming?.let { p -> NameDialog("Rename dashboard", p.name, "Name", { renaming = null }) { scope.launch { core.dao.save(p.copy(name = it.ifBlank { "Dashboard" })) } } }
     val d = draft
     if (d != null && config != null) WidgetEditor(core, config!!, false, { config = null }) { n -> d.widgets = d.widgets.map { if (it.id == n.id) n else it }; config = null }
     if (d != null && adding) {
@@ -111,12 +121,13 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
 }
 
 @Composable
-private fun StatusBar(core: Core, name: String, go: (String) -> Unit, addPage: () -> Unit) {
+private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: () -> Unit, addPage: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val rec by core.recorder.current.collectAsStateWithLifecycle()
     val now by ticker(core, 1000); var menu by remember { mutableStateOf(false) }; val l = link
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(name, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val car = if (vs.size > 1) core.vehicles.get(core.settings.now.vehicle)?.name.orEmpty() else ""
+            Text(if (car.isEmpty() || car == name) name else "$car · $name", color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val rate = if (l is Link.Connected) core.catalog().values.filter { !it.isDerived && it.key.substringAfter(".", "v") == "v" }.sumOf { core.engine.live.series(it.key)?.rate(now) ?: 0.0 } else 0.0
             Text(linkText(l, now) + if (l is Link.Connected) " · %.0f readings/s".format(rate) else "", color = if (l is Link.Connected) Ink2 else Warn, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -134,6 +145,7 @@ private fun StatusBar(core: Core, name: String, go: (String) -> Unit, addPage: (
             TextButton({ menu = true }, Modifier.semantics { contentDescription = "Menu" }) { Text("⋮", color = Ink, fontSize = 20.sp) }
             DropdownMenu(menu, { menu = false }) {
                 for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
+                DropdownMenuItem({ Text("Rename dashboard") }, { menu = false; rename() })
                 DropdownMenuItem({ Text("Add dashboard") }, { menu = false; addPage() })
             }
         }
