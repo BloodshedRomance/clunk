@@ -7,12 +7,9 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Looper
 import android.util.Log
 import dev.obdash.obd.Sample
-import kotlinx.coroutines.delay
 
 /** The phone's own GPS, only while switched on in settings and the app is connected. No Google location services. */
 class Gps(private val c: Context, private val emit: (List<Sample>) -> Unit) : LocationListener {
@@ -34,13 +31,5 @@ class Gps(private val c: Context, private val emit: (List<Sample>) -> Unit) : Lo
             return listOfNotNull(Sample("gps.lat", l.latitude, "deg", t), Sample("gps.lon", l.longitude, "deg", t),
                 if (l.hasSpeed()) Sample("gps.speed", l.speed * 3.6, "km/h", t) else null, if (l.hasAltitude()) Sample("gps.alt", l.altitude, "m", t) else null,
                 if (l.hasBearing()) Sample("gps.heading", l.bearing.toDouble(), "°", t) else null, if (l.hasAccuracy()) Sample("gps.accuracy", l.accuracy.toDouble(), "m", t) else null) }
-    }
-}
-
-/** Two short beeps on the media channel, so they come out wherever music does, the truck's speakers included. */
-object Beeper {
-    suspend fun warn() {
-        val t = try { ToneGenerator(AudioManager.STREAM_MUSIC, 100) } catch (e: RuntimeException) { Log.w("ObdDash", "No tone", e); return }
-        try { repeat(2) { t.startTone(ToneGenerator.TONE_CDMA_HIGH_L, 250); delay(400) } } finally { t.release() }
     }
 }

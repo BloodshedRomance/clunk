@@ -12,8 +12,8 @@ android {
         applicationId = "dev.obdash"
         minSdk = 31
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.2.4"
+        versionCode = 9
+        versionName = "0.2.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

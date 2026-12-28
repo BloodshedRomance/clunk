@@ -107,7 +107,7 @@ class Core(private val app: Application) {
     private fun react(s: Sample) {
         if (s.key == "010D" && timing) timer.add(s.elapsed, s.value)?.let { r -> scope.launch { dao.add(RunRow(at = System.currentTimeMillis(), demo = _demo.value, zeroTo60 = r.zeroTo60, eighth = r.eighth, eighthMph = r.eighthMph, quarter = r.quarter, quarterMph = r.quarterMph)) } }
         val w = warnings.filter { s.key in it.sensors }
-        if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { Beeper.warn() }
+        if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { warnSound() }
     }
 
     /** Switches the data log. A trip that only existed for it ends; any other recording carries on without files. */
@@ -115,6 +115,9 @@ class Core(private val app: Application) {
         settings.dataLog(minutes); val id = recorder.setLog(minutes); logTargets()
         if (minutes == 0 && id != null) { if (recorder.current.value?.auto == true && !settings.now.autoLog) recorder.stop(false) else dataLog.finish(id) }
     } }
+
+    /** Plays the chosen warning sound. False if the phone could not open it and a built-in played instead. */
+    suspend fun warnSound() = settings.now.let { Beeper.play(app, it.warnSound, it.warnVolume) }
 
     fun setGps(on: Boolean) { settings.gps(on); gps.set(on && alive); if (alive) ensureRunning() }
 
@@ -151,11 +154,12 @@ class Core(private val app: Application) {
     private suspend fun disconnect() = lock.withLock { engine.stop() }
 
     /** Frees the adapter so setup can talk to it. */
-    suspend fun release() { recorder.stop(); disconnect() }
+    suspend fun release() { recorder.stop(false); disconnect() }
     fun useAdapter() { scope.launch { restart(false) } }
     fun setDemo(on: Boolean) { scope.launch { restart(on) } }
     private suspend fun restart(demoOn: Boolean) {
-        recorder.stop(); disconnect(); engine.live.clear(); _demo.value = demoOn
+        // Not the person stopping a trip: automatic recording may carry on with the new adapter.
+        recorder.stop(false); disconnect(); engine.live.clear(); _demo.value = demoOn
         if (demoOn || settings.now.adapter != null) { connect(); ensureRunning() }
     }
 

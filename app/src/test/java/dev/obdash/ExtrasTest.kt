@@ -133,6 +133,16 @@ class ExtrasTest {
     }
     @Test fun alarmsWaitAndDoNotNag() { val a = Alarms(); val hits = (0L..70_000L step 500).filter { a.check("x", true, it) }; assertEquals(listOf(2000L, 32_000L, 62_000L), hits); assertFalse(a.check("x", false, 70_500)); assertFalse(a.check("x", true, 71_000)) }
 
+    @Test fun warningSoundsAreShortAndNotTooLoud() {
+        for (t in dev.obdash.service.Tone.entries) { val d = t.pcm(); val ms = d.size * 1000 / dev.obdash.service.Tone.RATE; assertTrue("$t $ms", ms in 300..1000)
+            assertTrue(t.name, d.maxOf { Math.abs(it.toInt()) } in 20_000..27_000); assertEquals("no click", 0, d.first().toInt()); assertTrue(Math.abs(d.last().toInt()) < 300) }
+        assertEquals(0f, dev.obdash.service.Beeper.gain(0), 0f); assertEquals(0.25f, dev.obdash.service.Beeper.gain(50), 0.001f); assertEquals(1f, dev.obdash.service.Beeper.gain(150), 0f)
+        ctx.getSharedPreferences("settings", 0).edit().clear().commit(); val s = Settings(ctx); assertEquals(50, s.now.warnVolume); assertEquals("BEEPS", s.now.warnSound); s.warnVolume(130); assertEquals(100, Settings(ctx).now.warnVolume)
+    }
+    @Test fun endingARecordingForAnAdapterChangeLetsItStartAgain() = runBlocking {
+        for (byUser in listOf(true, false)) { val r = rec(); r.logEvery = 1; repeat(6) { now += 1000; r.put("010C", 700.0) }; assertNotNull(r.current.value); r.stop(byUser); repeat(6) { now += 1000; r.put("010C", 700.0) }
+            assertEquals(!byUser, r.current.value != null); r.stop() }
+    }
     @Test fun uploadCountsOnlyARealSuccess() {
         for ((code, ok) in listOf("200 OK" to true, "500 Oops" to false, "302 Found" to false)) ServerSocket(0).use { s -> val got = StringBuilder()
             val th = Thread { s.accept().use { k -> val i = k.getInputStream(); while (!got.endsWith("a,b\n1,2\n")) { val c = i.read(); if (c < 0) break; got.append(c.toChar()) }; k.getOutputStream().write("HTTP/1.1 $code\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) } }.apply { start() }

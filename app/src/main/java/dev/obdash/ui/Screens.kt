@@ -180,7 +180,7 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         DataLogCard(core)
         toggle("Record trips automatically", "Starts when the engine runs and stops a minute after it is off. The app has to be opened once per drive, on the phone or on Android Auto.", p.autoLog, core.settings::autoLog)
         toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
-        toggle("Sound for warnings", "Two beeps when a reading passes a warning you set, on any dashboard", p.sound, core.settings::sound)
+        SoundCard(core)
         GpsCard(core); UploadCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)

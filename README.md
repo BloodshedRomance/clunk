@@ -15,7 +15,7 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 - Data log: every available sensor, saved as CSV every 1, 5 or 10 minutes.
 - Graphs: summary, fuel trim maps by rpm and load, any sensor against another, PDF.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
-- Custom sensors, warning beeps, GPS track, 0-60 and quarter mile timing.
+- Custom sensors, warning sounds with their own volume (built-in or from the phone), GPS track, 0-60 and quarter mile timing.
 - An Android Auto screen, with the limits described below.
 
 ## Install
