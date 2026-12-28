@@ -104,11 +104,12 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
         val link = core.engine.link.value; val on = link is Link.Connected
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15 * dp; color = if (on && !core.demo.value) Colors.INK2 else Colors.WARN }
         val status = (if (core.demo.value) "DEMO DATA · " else "") + (page?.first?.name ?: "No dashboards") + " · " + (if (core.settings.now.adapter == null && !core.demo.value) "Choose an adapter on the phone" else linkText(link, core.clock()))
-        c.drawText(status, r.left + 8 * dp, r.top + 18 * dp, p)
+        val pen = Renderer(dp); val x = pen.wordmark(c, r.left + 8 * dp, r.top + 18 * dp, 17 * dp)
+        c.drawText(status, x + 10 * dp, r.top + 18 * dp, p)
         if (core.recorder.current.value != null) { p.color = Color.RED; c.drawCircle(r.right - 16 * dp, r.top + 13 * dp, 6 * dp, p) }
         page ?: return
         val g = RectF(r.left + 4 * dp, r.top + 26 * dp, r.right - 4 * dp, r.bottom - 4 * dp)
         val f = Frame(LiveSource(core.engine.live), core.clock(), core.catalog(), on, core.engine.info.value?.supported)
-        dev.obdash.render.drawPage(c, g, page.second, true, Renderer(dp), f, 2 * dp)
+        dev.obdash.render.drawPage(c, g, page.second, true, pen, f, 2 * dp)
     }
 }

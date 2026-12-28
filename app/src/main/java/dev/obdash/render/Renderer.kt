@@ -137,6 +137,9 @@ class Renderer(private val dp: Float) {
         fun age(ms: Long): String { val s = ms / 1000; return if (s < 60) "${s}s ago" else if (s < 3600) "${s / 60}m ago" else "${s / 3600}h ago" }
     }
 
+    /** The app's name, standing on [y]. Returns where it ends. */
+    fun wordmark(c: Canvas, x: Float, y: Float, size: Float): Float { text.textSkewX = -.2f; val w = fit(c, "CLUNK", x, y, size * 6, size, Colors.LOGO, Paint.Align.LEFT, bold); text.textSkewX = 0f; return x + w }
+
     fun draw(c: Canvas, r: RectF, w: Widget, f: Frame) {
         p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(r, 10 * dp, 10 * dp, p)
         val ss = w.sensors.mapNotNull { f.catalog[it] }
@@ -222,11 +225,9 @@ class Renderer(private val dp: Float) {
     /** Two sensors in one gauge, like speed around engine speed. The range, unit, color and limits set for it belong to the outer one. */
     private fun double(c: Canvas, r: RectF, w: Widget, s: Sensor, s2: Sensor, f: Frame) {
         val sh = shown(s, f); val sh2 = shown(s2, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); val hs = (r.height() * .07f).coerceIn(11 * dp, 18 * dp)
-        // Speed around engine speed needs no name: mph and rpm say what they are. It carries the app's name instead.
-        val signed = w.title.isNullOrBlank() && s.key == "010D" && s2.key == "010C"; header(c, r, w, s, sh, warn, hs, !signed)
-        if (signed) { val y = r.top + 8 * dp + hs * .8f; text.textSkewX = -.2f; val nw = fit(c, "CLUNK", r.left + 10 * dp, y, r.width() * .3f, hs, Colors.LOGO, Paint.Align.LEFT, bold); text.textSkewX = 0f
-            fit(c, dev.obdash.BuildConfig.VERSION_NAME, r.left + 10 * dp + nw + hs * .45f, y, r.width() * .2f, hs * .62f, Colors.INK2, Paint.Align.LEFT) }
-        val top = r.top + 10 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.72f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.72f) / 2
+        // Speed around engine speed needs no name: mph and rpm say what they are, and the dial gets the room.
+        val named = !(w.title.isNullOrBlank() && s.key == "010D" && s2.key == "010C"); header(c, r, w, s, sh, warn, hs, named)
+        val top = r.top + if (named) 10 * dp + hs else 8 * dp; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.62f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.62f) / 2
         val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape); val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
         val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * .64f)
         for ((d, col, big) in listOf(Triple(outer, colors[0], text1), Triple(inner, colors[1], text2))) with(d) {

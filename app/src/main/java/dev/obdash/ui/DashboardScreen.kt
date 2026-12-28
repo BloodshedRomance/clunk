@@ -104,8 +104,9 @@ private fun Pages(core: Core, vehicle: Long, go: (String) -> Unit) {
                 TextButton({ set(w.copy(locked = !w.locked)) }) { Text(if (w.locked) "Unlock" else "Lock") }
                 TextButton({ d.widgets = d.widgets.filter { it.id != w.id }; d.selected = null }, enabled = !w.locked) { Text("Remove") }
             }
-        } else if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(Colors.STALE))) }
+        } else Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(dev.obdash.BuildConfig.VERSION_NAME, color = Ink2, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.align(Alignment.CenterEnd))
+            if (pages.size > 1) Row { repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(Colors.STALE))) } }
         }
     }
     if (choosing) AlertDialog({ choosing = false }, { TextButton({ choosing = false }) { Text("Cancel") } }, title = { Text("Add dashboard") }, text = { Column {
@@ -124,6 +125,10 @@ private fun Pages(core: Core, vehicle: Long, go: (String) -> Unit) {
     }
 }
 
+/** The same letters as on the car screen. */
+private val Wordmark = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)),
+    textGeometricTransform = androidx.compose.ui.text.style.TextGeometricTransform(skewX = -.2f))
+
 @Composable
 private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: () -> Unit, addPage: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val rec by core.recorder.current.collectAsStateWithLifecycle()
@@ -131,7 +136,9 @@ private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: ()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val car = if (vs.size > 1) core.vehicles.get(core.settings.now.vehicle)?.name.orEmpty() else ""
-            Text(if (car.isEmpty() || car == name) name else "$car · $name", color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("CLUNK", color = Color(Colors.LOGO), fontSize = 17.sp, maxLines = 1, softWrap = false, style = Wordmark); Spacer(Modifier.width(10.dp))
+                Text(if (car.isEmpty() || car == name) name else "$car · $name", color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             val rate = if (l is Link.Connected) core.catalog().values.filter { !it.isDerived && it.key.substringAfter(".", "v") == "v" }.sumOf { core.engine.live.series(it.key)?.rate(now) ?: 0.0 } else 0.0
             Text(linkText(l, now) + if (l is Link.Connected) " · %.0f readings/s".format(rate) else "", color = if (l is Link.Connected) Ink2 else Warn, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
