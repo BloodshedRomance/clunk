@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 class DashCarService : CarAppService() {
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
-        else HostValidator.Builder(applicationContext).addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample).build()
+        else HostValidator.Builder(applicationContext).addAllowedHosts(dev.obdash.R.array.car_hosts).build()
     override fun onCreateSession() = object : Session() { override fun onCreateScreen(i: Intent): Screen = DashScreen(carContext) }
 }
 

@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="112" alt="CLUNK logo: an orange engine with a piston, knocking">
+
 # CLUNK
 
 Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
@@ -33,6 +35,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
     export JAVA_HOME=~/Android/jdk-21
     ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
     ./gradlew :app:testDebugUnitTest :app:lintDebug
+    ./gradlew :app:bundleRelease        # app/build/outputs/bundle/release/app-release.aab, for Google Play
 
 `local.properties` points at the Android SDK (`~/Android/Sdk`). Needs platform 37.2 and build tools 37.0.0.
 
@@ -65,9 +68,12 @@ Menu > Graphs opens the newest recording; any other can be picked there. Each se
 ## Android Auto
 Google only runs Car App Library apps on a real car screen when they come from Google Play; an internal test track counts. "Unknown sources" does not cover this kind of app.
 The app uses the navigation category because that is the one that allows custom drawing, so it is meant for private testing, not a public listing.
-Before uploading a release build, replace the sample host list in `DashCarService` as Google's docs describe, and sign it with a release key.
+Release builds only accept Google's Android Auto app as the host; its keys are listed in `res/values/hosts.xml`. They are signed with a key kept outside the project, named in `~/Android/keys/clunk-release.properties`; without that file they come out unsigned.
 
 The package id is `dev.obdash`, from before the app had a name.
 
+## Privacy
+No accounts, ads or tracking. See the [privacy policy](PRIVACY.md).
+
 ## License
-[GPL-3.0](LICENSE). Not affiliated with any vehicle or adapter maker.
+[GPL-3.0](LICENSE). Library licenses are in the app under Settings > Licenses. Not affiliated with any vehicle or adapter maker.

@@ -119,7 +119,7 @@ fun DataLogCard(core: Core) {
     Card { Text("Data log", color = Ink); Text("Records every sensor the vehicle offers, all the time. Each file holds all the readings from the past " + (if (p.dataLog > 0) "${p.dataLog} minute" + (if (p.dataLog > 1) "s" else "") else "1, 5 or 10 minutes") + ".", color = Ink2, fontSize = 13.sp)
         val opts = listOf(0 to "Off", 1 to "1 min", 5 to "5 min", 10 to "10 min")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { opts.forEachIndexed { i, (n, t) -> SegmentedButton(p.dataLog == n, { core.setDataLog(n) }, SegmentedButtonDefaults.itemShape(i, opts.size), icon = {}) { Text(t) } } }
-        Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this phone.", color = Ink2, fontSize = 13.sp)
+        Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this device.", color = Ink2, fontSize = 13.sp)
         Text("Keeps the newest ${DataLog.KEEP} files and deletes older ones." + (if (p.uploadUrl.isNotEmpty()) " Files not uploaded yet are kept longer." else "") + " Full trips stay under Recordings.", color = Ink2, fontSize = 13.sp)
         files.firstOrNull()?.let { Text("Latest: ${it.name}, ${maxOf(1, it.bytes / 1024)} KB", color = Ink2, fontSize = 13.sp) }
         bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) }
@@ -190,7 +190,7 @@ fun GpsCard(core: Core) {
 fun UploadCard(core: Core) {
     val c = LocalContext.current; val p by core.settings.flow.collectAsStateWithLifecycle(); var url by remember { mutableStateOf(p.uploadUrl) }; var open by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { core.upload() }
-    Card(Modifier.clickable { open = !open }) { Text("Upload log files", color = Ink); Text(if (p.uploadUrl.isEmpty()) "Off. Nothing leaves this phone." else "To ${p.uploadUrl}" + if (p.uploadNote.isEmpty()) "" else "\n${p.uploadNote}", color = Ink2, fontSize = 13.sp)
+    Card(Modifier.clickable { open = !open }) { Text("Upload log files", color = Ink); Text(if (p.uploadUrl.isEmpty()) "Off. Nothing leaves this device." else "To ${p.uploadUrl}" + if (p.uploadNote.isEmpty()) "" else "\n${p.uploadNote}", color = Ink2, fontSize = 13.sp)
         if (open) { OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Your server's address") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             val why = if (url.isEmpty()) null else Upload.problem(url); why?.let { Text(it, color = Warn, fontSize = 13.sp) }
             Row(Modifier.clickable { core.settings.upload(p.uploadUrl, !p.uploadWifi) }, verticalAlignment = Alignment.CenterVertically) { Checkbox(p.uploadWifi, null, Modifier.padding(8.dp)); Text("Wi-Fi only", color = Ink) }

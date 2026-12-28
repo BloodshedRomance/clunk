@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(prefs.keepScreenOn, screen) {
             if (prefs.keepScreenOn && screen == "dash") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        BackHandler(at != "dash") { at = if (at.startsWith("report:")) "graphs:" + at.substringAfter(":") else if (at == "graphs:0") "dash" else if (at.startsWith("graphs:")) "replay:" + at.substringAfter(":") else if (at.startsWith("replay:")) "history" else if (at == "custom") "sensors" else if (at == "vehicles") "settings" else "dash" }
+        BackHandler(at != "dash") { at = if (at.startsWith("report:")) "graphs:" + at.substringAfter(":") else if (at == "graphs:0") "dash" else if (at.startsWith("graphs:")) "replay:" + at.substringAfter(":") else if (at.startsWith("replay:")) "history" else if (at == "custom") "sensors" else if (at == "vehicles" || at == "licenses") "settings" else "dash" }
         val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         LaunchedEffect(land, screen) { WindowCompat.getInsetsController(window, window.decorView).run {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                 screen == "sensors" -> SensorsScreen(core, { at = "custom" }) { at = "dash" }
                 screen == "custom" -> CustomScreen(core) { at = "sensors" }
                 screen == "vehicles" -> VehiclesScreen(core) { at = "settings" }
+                screen == "licenses" -> LicensesScreen { at = "settings" }
                 screen == "timing" -> PerformanceScreen(core) { at = "dash" }
                 screen == "codes" -> CodesScreen(core) { at = "dash" }
                 screen == "history" -> HistoryScreen(core, { at = "dash" }) { at = "replay:$it" }

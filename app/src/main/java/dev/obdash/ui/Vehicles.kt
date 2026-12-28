@@ -56,7 +56,7 @@ private fun VinCard(core: Core, v: Vehicle) {
     var text by remember(v.vin) { mutableStateOf(v.vin) }; var note by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var found by remember { mutableStateOf<String?>(null) }
     fun save(vin: String) { core.vehicles.update(v.id) { if (it.vin == vin) it else it.copy(vin = vin, details = null) } }
     fun work(what: String, f: suspend () -> Unit) { busy = true; note = null; scope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { note = "$what: ${e.message ?: "no answer"}" } finally { busy = false } } }
-    Card { Text("VIN", color = Ink); Text("Stays on this phone. It is never put in recordings, log files or uploads.", color = Ink2, fontSize = 13.sp)
+    Card { Text("VIN", color = Ink); Text("Stays on this device. It is never put in recordings, log files or uploads.", color = Ink2, fontSize = 13.sp)
         OutlinedTextField(text, { text = Vin.clean(it).take(17); found = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read it or type it") })
         val why = if (text.isEmpty()) null else Vin.problem(text)
         Text(why ?: Vin.summary(text) ?: if (text.isEmpty()) "Older vehicles may not report one." else "Looks valid.", color = if (why != null) Warn else Ink2, fontSize = 13.sp)

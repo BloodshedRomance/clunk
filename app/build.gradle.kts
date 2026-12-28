@@ -1,9 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
+
+// The release key lives outside the project, so it can never be committed. Without it, release builds come out unsigned.
+val releaseKey = file("${System.getProperty("user.home")}/Android/keys/clunk-release.properties").takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "dev.obdash"
@@ -12,10 +18,17 @@ android {
         applicationId = "dev.obdash"
         minSdk = 31
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.3.2"
+        versionCode = 14
+        versionName = "0.3.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        releaseKey?.let { k -> create("release") {
+            storeFile = file(k.getProperty("storeFile")); storePassword = k.getProperty("storePassword")
+            keyAlias = k.getProperty("keyAlias"); keyPassword = k.getProperty("keyPassword")
+        } }
+    }
+    buildTypes { release { signingConfig = signingConfigs.findByName("release") } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests { isIncludeAndroidResources = true } }
