@@ -60,7 +60,7 @@ class Core(private val app: Application) {
     val dao = Db.open(app).dao()
     val engine = Engine(scope, clock)
     val recorder = Recorder(dao, clock) { System.currentTimeMillis() }
-    val dataLog = DataLog(dao, DownloadsSink(app)) { recorder.current.value?.let { it.id to clock() - it.startElapsed } }
+    val dataLog = DataLog(dao, DownloadsSink(app), { settings.now.uploadUrl.isNotEmpty() }) { recorder.current.value?.let { it.id to clock() - it.startElapsed } }
     private val gps = Gps(app) { l -> scope.launch { l.forEach { engine.external(it) } } }
     private val alarms = Alarms()
     @Volatile private var warnings: List<dev.obdash.data.Widget> = emptyList()

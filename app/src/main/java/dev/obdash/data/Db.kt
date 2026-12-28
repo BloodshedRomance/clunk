@@ -92,6 +92,8 @@ interface ObdDao {
     @Query("SELECT * FROM logfiles WHERE uploaded = 0 ORDER BY id") suspend fun notUploaded(): List<LogFile>
     @Query("UPDATE logfiles SET uploaded = 1 WHERE id = :id") suspend fun uploaded(id: Long)
     @Query("SELECT * FROM logfiles ORDER BY id DESC LIMIT 200") fun logFiles(): Flow<List<LogFile>>
+    @Query("SELECT * FROM logfiles ORDER BY id DESC") suspend fun logFilesNow(): List<LogFile>
+    @Query("DELETE FROM logfiles WHERE id = :id") suspend fun deleteLogFile(id: Long)
     @Insert suspend fun add(r: RunRow): Long
     @Query("SELECT * FROM runs ORDER BY at DESC") fun runs(): Flow<List<RunRow>>
     @Query("DELETE FROM runs WHERE id = :id") suspend fun deleteRun(id: Long)

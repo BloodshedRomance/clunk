@@ -48,6 +48,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
 
 ## Data log
 Settings > Data log: Off, 1, 5 or 10 minutes. While on, every available sensor is recorded from engine start and a finished CSV is saved to `Download/CLUNK` at that interval, plus the remainder at the end.
+Only the newest 10 files are kept; older ones are deleted from that folder. With upload on, unsent files are kept longer, up to 100. Move a file to another folder to keep it. The recordings inside the app are not deleted.
 Columns: `time_utc,elapsed_s,type,pid,name,value,unit,note`. One row per reading; parts of a trip share one timeline and can be joined.
 Any recording has a Graphs button: summary, fuel trim maps by rpm and load, charts, any sensor against another, and a PDF.
 `tools/log_receiver.py FOLDER` receives uploads on your own network.
