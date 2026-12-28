@@ -58,41 +58,35 @@ data class Stretch(val from: Long, val to: Long) {
     fun change(at: Long, by: Float, move: Long, length: Long): Stretch {
         val s = (span / by.coerceIn(0.1f, 10f)).toLong().coerceIn(minOf(2000L, length), length); val f = (at - (at - from).toDouble() / span * s).toLong() + move
         return f.coerceIn(0, length - s).let { Stretch(it, it + s) } }
+    /** The same length, moved only if [at] is not in it. */
+    fun around(at: Long, length: Long): Stretch = if (at in from..to) this else (at - span / 2).coerceIn(0, maxOf(0, length - span)).let { Stretch(it, it + span) }
 }
 
-/** Every sensor of a recording on one timeline, switched on and off with a checkbox. [asked] 0 opens the newest recording. */
+/** Every sensor of a recording on one timeline, switched on and off with a checkbox. [place] is the stretch last looked at, [at] the moment. */
 @Composable
-fun LogViewerScreen(core: Core, asked: Long, report: (Long) -> Unit, back: () -> Unit) {
-    val all by core.dao.sessions().collectAsStateWithLifecycle(null); val rec by core.recorder.current.collectAsStateWithLifecycle()
-    var picked by rememberSaveable { mutableLongStateOf(asked) }; val list = all?.filter { it.samples > 0 }; LaunchedEffect(list == null) { if (picked == 0L) list?.firstOrNull()?.let { picked = it.id } }
-    // Recording, stretch and cursor, so turning the phone keeps the place.
-    var place by rememberSaveable { mutableStateOf(longArrayOf()) }
-    var again by remember { mutableIntStateOf(0) }; var data by remember { mutableStateOf<LogData?>(null) }; var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(picked, again) { if (picked != 0L) { loading = true; data = loadLog(core, picked); loading = false } }
-    val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE; val title = if (data?.session?.demo == true) "Graphs · DEMO DATA" else "Graphs"
-    // Sideways there is no height to spare, so everything above the graph shares one row.
-    @Composable fun frame(c: @Composable ColumnScope.() -> Unit) { if (land) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), content = c) else Titled(title, back, true, c) }
-    frame {
-        val d = data
-        if (list?.isEmpty() == true) { Text("Nothing recorded yet. Tap Record on a dashboard to start.", color = Ink2); return@frame }
-        Row(verticalAlignment = Alignment.CenterVertically) { if (land) { TextButton(back) { Text("Back") }; Text(title, color = Ink) }; RecordingPick(list.orEmpty(), picked) { picked = it }
-            Spacer(Modifier.weight(1f)); if (rec?.id == picked) TextButton({ again++ }) { Text("Update") }; if (d != null) TextButton({ report(picked) }) { Text("Report, PDF") } }
-        if (d == null || loading) { if (loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Text("That recording is gone.", color = Ink2); return@frame }
-        if (d.tracks.isEmpty()) { Text("This recording has no readings.", color = Ink2); return@frame }
-        key(d) { Viewer(core, d, place.takeIf { it.size == 4 && it[0] == d.session.id && it[2] <= d.length }) { v, c -> place = longArrayOf(d.session.id, v.from, v.to, c) } }
-    }
+internal fun ColumnScope.GraphsTab(core: Core, id: Long, again: Int, place: Stretch?, at: Long, moved: (Stretch, Long) -> Unit) {
+    var data by remember { mutableStateOf<LogData?>(null) }; var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(id, again) { loading = true; data = loadLog(core, id); loading = false }
+    val d = data
+    if (d == null || loading) { if (loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Text("That recording is gone.", color = Ink2); return }
+    if (d.tracks.isEmpty()) { Text("This recording has no readings.", color = Ink2); return }
+    key(d) { Viewer(core, d, place?.takeIf { it.to <= d.length }, at.coerceAtMost(d.length), moved) }
 }
 
-@Composable private fun RecordingPick(l: List<SessionInfo>, now: Long, set: (Long) -> Unit) { var open by remember { mutableStateOf(false) }; fun name(s: SessionInfo) = date(s.startedAt) + if (s.demo) " · DEMO" else ""
+@Composable internal fun RecordingPick(l: List<SessionInfo>, now: Long, set: (Long) -> Unit) { var open by remember { mutableStateOf(false) }; fun name(s: SessionInfo) = date(s.startedAt) + if (s.demo) " · DEMO" else ""
     Box { TextButton({ open = true }) { Text((l.firstOrNull { it.id == now }?.let(::name) ?: "Recordings") + " ▾") }
         DropdownMenu(open, { open = false }) { l.take(30).forEach { s -> DropdownMenuItem({ Column { Text(name(s)); Text(listOfNotNull(LogData.clock(s.lastT ?: 0) + " long", s.vehicle.ifEmpty { null }).joinToString(" · "), color = Ink2, fontSize = 12.sp) } }, { open = false; set(s.id) }) } } } }
 
 @Composable
-private fun ColumnScope.Viewer(core: Core, d: LogData, place: LongArray?, moved: (Stretch, Long) -> Unit) {
+private fun ColumnScope.Viewer(core: Core, d: LogData, place: Stretch?, at: Long, moved: (Stretch, Long) -> Unit) {
     val dens = LocalDensity.current.density; val plot = remember(dens) { LogPlot(dens) }; val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Each sensor keeps its color for as long as it is checked, whatever else comes and goes.
     var lines by remember { mutableStateOf(core.settings.graphed.filter { d.track(it) != null }.take(LogPlot.MAX_LINES).mapIndexed { i, k -> k to i }.ifEmpty { listOf(d.tracks[0].sensor.key to 0) }) }
-    var focus by remember { mutableStateOf(lines.firstOrNull()?.first) }; var view by remember { mutableStateOf(place?.let { Stretch(it[1], it[2]) } ?: Stretch(0, d.length)) }; var cursor by remember { mutableLongStateOf(place?.get(3) ?: (d.length / 2)) }; LaunchedEffect(view, cursor) { moved(view, cursor) }; var full by remember { mutableStateOf(false) }
+    var focus by remember { mutableStateOf(lines.firstOrNull()?.first) }
+    // Opened at the very start there is nothing to read yet, so it begins in the middle.
+    val start = if (at == 0L && place == null) d.length / 2 else at; val first = (place ?: Stretch(0, d.length)).around(start, d.length)
+    var view by remember { mutableStateOf(first) }; var cursor by remember { mutableLongStateOf(start) }; LaunchedEffect(view, cursor) { if (cursor != start || view != first) moved(view, cursor) }
+    var full by remember { mutableStateOf(false) }
     fun show(l: List<Pair<String, Int>>) { lines = l; full = false; if (l.none { it.first == focus }) focus = l.lastOrNull()?.first
         core.settings.graphed = core.settings.graphed.filter { d.track(it) == null } + l.map { it.first } }
     fun toggle(k: String) { if (lines.any { it.first == k }) show(lines.filter { it.first != k }) else {

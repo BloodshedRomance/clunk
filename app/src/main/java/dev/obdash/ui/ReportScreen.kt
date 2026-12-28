@@ -34,16 +34,14 @@ suspend fun loadReport(core: Core, id: Long): ReportData? = withContext(Dispatch
 }
 
 @Composable
-fun ReportScreen(core: Core, id: Long, back: () -> Unit) {
-    val c = LocalContext.current; val scope = rememberCoroutineScope(); var data by remember { mutableStateOf<ReportData?>(null) }; var gone by remember { mutableStateOf(false) }
-    LaunchedEffect(id) { data = loadReport(core, id); gone = data == null }
-    val d = data; val all = remember(d) { d?.let { x -> replayCharts(x.series.filterValues { it.isNotEmpty() }.keys.filter { !it.startsWith("gps.l") }.toSet()) }.orEmpty() }
+internal fun ReportTab(d: ReportData) {
+    val c = LocalContext.current; val scope = rememberCoroutineScope()
+    val all = remember(d) { replayCharts(d.series.filterValues { it.isNotEmpty() }.keys.filter { !it.startsWith("gps.l") }.toSet()) }
     var off by remember { mutableStateOf<Set<Long>>(emptySet()) }; var picking by remember { mutableStateOf(false) }; var x by remember { mutableStateOf("010C") }; var y by remember { mutableStateOf("calc.trim1") }; var busy by remember { mutableStateOf(false) }
     // Something that never changed is one number, and the summary already has it.
-    LaunchedEffect(d) { if (d != null) off = all.filter { w -> w.sensors.all { k -> d.series[k].orEmpty().map { it.second }.distinct().size < 2 } }.map { it.id }.toSet() }
-    LaunchedEffect(d) { d?.series?.keys?.let { k -> if (x !in k) x = k.firstOrNull() ?: x; if (y !in k) y = k.lastOrNull() ?: y } }
-    Titled(if (d?.session?.demo == true) "Report · DEMO DATA" else "Report", back, wide = true) {
-        if (d == null) { if (gone) Text("That recording is gone.", color = Ink2) else LinearProgressIndicator(Modifier.fillMaxWidth()); return@Titled }
+    LaunchedEffect(d) { off = all.filter { w -> w.sensors.all { k -> d.series[k].orEmpty().map { it.second }.distinct().size < 2 } }.map { it.id }.toSet() }
+    LaunchedEffect(d) { d.series.keys.let { k -> if (x !in k) x = k.firstOrNull() ?: x; if (y !in k) y = k.lastOrNull() ?: y } }
+    Column {
         val blocks = remember(d, off, x, y) { Report.blocks(d, all.filter { it.id !in off }, x to y) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button({ busy = true; scope.launch { try { val f = withContext(Dispatchers.IO) { File(exports(c), Export.fileName(d.session, "pdf")).also { f -> f.outputStream().use { Report.pdf(if (d.session.demo) "CLUNK report, DEMO DATA" else "CLUNK report", blocks, it) } } }; share(c, listOf(f), "application/pdf") } finally { busy = false } } }, enabled = !busy) { Text(if (busy) "Making PDF" else "Share PDF") }

@@ -153,7 +153,8 @@ class Renderer(private val dp: Float) {
     private fun shown(s: Sensor, f: Frame): Shown {
         val r = f.source.at(s.key, f.cursor ?: f.now)
         if (r == null) return Shown(null, true, if (f.cursor != null) "No data here" else if (f.supported != null && !s.availableOn(f.supported, f.catalog)) "Not supported" else "No data yet")
-        if (f.cursor != null) return Shown(r.second, false, null)
+        // Slow sensors are read far apart on purpose, so in a recording the last reading stands until the next one.
+        if (f.cursor != null) { val old = f.cursor - r.first; return if (old > maxOf(staleAfter(s), if (s.pace == Pace.SLOW || s.pace == Pace.RARE) 30_000L else 0L)) Shown(r.second, true, age(old)) else Shown(r.second, false, null) }
         val age = f.now - r.first
         return if (!f.connected || age > staleAfter(s)) Shown(r.second, true, age(age)) else Shown(r.second, false, null)
     }
