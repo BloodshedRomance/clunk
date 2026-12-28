@@ -50,7 +50,15 @@ object Vin {
     fun summary(v: String) = listOfNotNull(year(v)?.toString(), maker(v)).joinToString(" ").ifEmpty { null }
 }
 
-@Serializable data class Vehicle(val vin: String = "", val name: String = "", val details: String? = null, val id: Long = 1)
+@Serializable data class Vehicle(val vin: String = "", val name: String = "", val details: String? = null, val id: Long = 1,
+    val model: Model? = null, /** Null until looked up. */ val recalls: List<Recall>? = null, /** When, in ms. */ val checked: Long = 0, /** Campaigns the person marked as done or not theirs. */ val settled: Set<String> = emptySet(),
+    /** When the person saw no open recalls for this VIN on NHTSA's page, in ms. */ val clear: Long = 0) {
+    /** The same entry for another VIN: what was looked up for the old one no longer counts. */
+    fun withVin(new: String) = if (new == vin) this else copy(vin = new, details = null, model = null, recalls = null, checked = 0, settled = emptySet(), clear = 0)
+    /** NHTSA's page shows none open. Recalls listed later still turn up. */
+    fun cleared(now: Long) = copy(settled = settled + recalls.orEmpty().map { it.campaign }, clear = now)
+    val openRecalls get() = recalls.orEmpty().filter { it.campaign !in settled }
+}
 
 /** Kept in a file of its own, which Android's cloud backup is told to leave out. Never part of logs, exports or uploads. */
 class VehicleStore(c: Context, file: String = FILE) {
@@ -88,6 +96,8 @@ object VinLookup {
         val name = listOfNotNull(g("ModelYear"), make, g("Model"), g("Series")?.takeIf { it != g("Model") }, litres).joinToString(" ")
         val more = listOfNotNull(g("EngineConfiguration")?.let { if (it.startsWith("V")) "V" + (g("EngineCylinders") ?: "") else it } ?: g("EngineCylinders")?.let { "$it cylinders" },
             listOfNotNull(g("FuelTypePrimary"), g("FuelTypeSecondary")).joinToString(" / ").ifEmpty { null }, g("Trim"), g("BodyClass")?.substringBefore('/'), g("DriveType")?.substringBefore('/'))
-        return Vehicle(vin, name, more.joinToString(", ").ifEmpty { null })
+        // Recalls can be listed under the plain model name, or with its series: "RAM 1500", "SILVERADO 1500".
+        val model = g("Model")?.let { m -> g("ModelYear")?.let { y -> Model(g("Make")!!, listOfNotNull(g("Series")?.let { s -> Regex("\\d{3,4}").find(s) }?.let { "$m ${it.value}" }?.takeIf { !m.contains(Regex("\\d{3,4}")) }, m), y) } }
+        return Vehicle(vin, name, more.joinToString(", ").ifEmpty { null }, model = model)
     }
 }

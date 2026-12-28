@@ -14,7 +14,7 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 - Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock. Starts with five ready-made pages fitted to what your vehicle reports: Drive, Engine, Fuel, Temps, and Data for everything at once. Performance, O2 sensors and Ram 4.7L are one tap to add. Gauges come in two styles, Modern and Classic.
 - Reconnects on its own after setup. Old readings are shown with their age, never as current. A connection counts as lost after about 10 seconds without a usable reply, so short hiccups do not end it.
 - Made for cheap adapters: finds the speed yours can handle, keeps the gauges on screen quick while logging, and shows whether the adapter itself is misbehaving. Fixed speeds are there too.
-- Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
+- Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask, including safety recalls listed for the model (US).
 - Data log: every 1, 5 or 10 minutes, saves a CSV file with all the sensor data received during that time.
 - Graphs: every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
 - US units by default (mph, miles, gallons, MPG, psi, °F, and °C for catalysts). Each can be changed under Settings > Units.
@@ -51,7 +51,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
 ## Rules the code keeps
 - `ReadOnly` in `Elm327.kt` lists every command ordinary code can send. Clearing codes (mode 04) is not on it: `clearCodes()` is the only way, it needs a confirmation, saves a scan first and refuses unless the engine is confirmed off.
 - Nothing is estimated. Fuel economy, torque and horsepower appear only if the vehicle itself reports fuel flow or torque.
-- It goes online only to upload logs to an address you enter, and to look up a VIN with NHTSA when you tap that button. The VIN is never put in recordings, logs or uploads. GPS is off until switched on.
+- It goes online only to upload logs to an address you enter, and to look up a VIN and recalls with NHTSA when you tap that button. The VIN is never put in recordings, logs or uploads. GPS is off until switched on.
 - Unreadable or missing replies never become values. Gaps are recorded as disconnect events and break chart lines.
 - "Vehicle did not answer" is never shown as "no codes".
 - Demo mode is chosen by hand, labelled on every screen and in every export, and forgotten when the app closes.

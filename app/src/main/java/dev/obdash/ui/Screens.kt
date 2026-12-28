@@ -179,7 +179,8 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
     Titled("Settings", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
         val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val cur = vs.firstOrNull { it.id == p.vehicle }
-        Card(Modifier.clickable { go("vehicles") }) { Text("Vehicles", color = Ink); Text(cur?.name.orEmpty().ifEmpty { "Optional. Name yours, read its VIN, or add another." } + if (vs.size > 1) ", ${vs.size} in total" else "", color = Ink2, fontSize = 13.sp) }
+        Card(Modifier.clickable { go("vehicles") }) { Text("Vehicles", color = Ink); Text(cur?.name.orEmpty().ifEmpty { "Optional. Name yours, read its VIN, or add another." } + if (vs.size > 1) ", ${vs.size} in total" else "", color = Ink2, fontSize = 13.sp)
+            vs.filter { it.openRecalls.isNotEmpty() }.forEach { v -> Text("${v.openRecalls.size} recall${if (v.openRecalls.size == 1) "" else "s"} issued for the model. Check yours" + (if (vs.size > 1) " for ${v.name.ifEmpty { "My vehicle" }}" else ""), color = Warn, fontSize = 13.sp) } }
         AdapterHealthCard(core)
         SpeedCard(core)
         DataLogCard(core)
