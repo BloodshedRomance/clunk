@@ -9,14 +9,16 @@ Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suc
 
 CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into a live car dashboard, OBD-II data logger and check engine code reader. No ads, no accounts, works offline.
 
-**Status: beta.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. The newest features, marked "new" below, have not been on the road yet, and no other vehicle has been tried, so expect some rough edges. Built with [Claude Code](https://claude.com/claude-code).
+**[Download the latest version](https://github.com/BloodshedRomance/clunk/releases/latest)** for Android 12 or newer, or read [how to install it](#install-the-obd2-app). No adapter yet? Choose "Try it with demo data" when it opens.
+
+**Status: beta.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. Features marked "new" have not been on the road yet, and no other vehicle has been tried, so expect some rough edges. If you try one, [tell us how it went](https://github.com/BloodshedRomance/clunk/issues): the year, make, model and adapter help. Please leave out your VIN. Built with [Claude Code](https://claude.com/claude-code).
 
 ## What it does
 
 ### Dashboards
-- **Five ready-made pages** (new), fitted to what your vehicle reports: Drive, Engine, Fuel, Temps, and Data for everything at once. Performance, O2 sensors and Ram 4.7L are one tap to add.
-- **Numbers, gauges, charts and tables.** Speed and engine speed share one dial, the fuel level has its own gauge, and the same sensor from both banks shares one chart and table.
-- **Make it yours:** hold to edit, then drag, resize, lock, rename or add pages. Gauges come in two styles, Modern and Classic.
+- **Five ready-made pages** (new), fitted to what your vehicle reports: Drive, Engine, Fuel, Temps, and Data for everything at once. Performance, O2 sensors and Ram 4.7L can be added from the menu.
+- **Numbers, gauges, charts and tables** (new gauges). Speed and engine speed share one dial, the fuel level has its own gauge, and the same sensor from both banks shares one chart and table.
+- **Make it yours:** hold to edit, then drag, resize or lock the tiles. Add and rename pages from the menu. Gauges come in two styles, Modern and Classic.
 - **Honest readings:** old values are shown with their age, never as current.
 
 ![The Data page with the phone sideways, during the same drive](docs/data.gif)
@@ -29,7 +31,7 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 ### Recording and graphs
 - **Data log:** every 1, 5 or 10 minutes, saves a CSV file with the readings from that time: the standard OBD2 sensors CLUNK can read from your vehicle, plus any custom or hidden ones you have added.
 - **Graphs:** every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
-- **Report:** summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share.
+- **Report:** summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share. Recordings can also be shared as CSV or JSON files.
 - **More:** GPS track (off until you switch it on), and 0-60 and quarter mile timing.
 
 ![Graphs of the drive with the phone sideways](docs/graphs.png)
@@ -37,9 +39,9 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 ### Trouble codes and your vehicle
 - **Codes:** stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
 - **Vehicles:** optional, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
-- **Safety recalls** (new, US): if you tick the box, lists the recalls issued for your model and takes you to NHTSA's page to check your own VIN. CLUNK cannot see which ones are already repaired.
+- **Safety recalls** (new, US): looking up a VIN also lists the recalls issued for that model, unless you untick the box. CLUNK cannot see which ones are already repaired, so it can open NHTSA's page to check your own VIN.
 - **Find hidden sensors** (new): tries brand-specific codes while parked and lists the ones that answer, so you can log, identify and share them. Read requests only.
-- **Custom sensors** of your own, and warning sounds with their own volume (built-in or from the phone).
+- **Custom sensors** of your own, and warning sounds (built-in or from the phone) with a volume of their own.
 
 ![Fuel page, graphs, fuel trim maps, trouble codes and theme settings](docs/screenshots.png)
 
@@ -56,51 +58,62 @@ The same dashboards on the car screen, full size or beside your music, with page
 ![The Data page as CLUNK draws it for Android Auto, with readings from the drive](docs/android-auto.png)
 
 ## Install the OBD2 app
-Needs Android 12 or newer and an ELM327 adapter (classic Bluetooth or LE). Download the APK from [Releases](https://github.com/BloodshedRomance/clunk/releases), pair the adapter in Bluetooth settings, then pick it in the app. The APK is a debug build.
+You need:
+- A phone or tablet with Android 12 or newer.
+- A **Bluetooth** ELM327 adapter, classic or LE. Wi-Fi and USB adapters are not supported.
+- A vehicle with OBD2, which in the US means most cars and light trucks since 1996. The app knows all the common OBD2 connection types, but only CAN has been tried on a real vehicle.
+
+Steps:
+1. Download the APK from the [latest release](https://github.com/BloodshedRomance/clunk/releases/latest) and open it. Android may ask you to allow installs from your browser.
+2. Plug in the adapter and turn the ignition on. Pair a classic adapter in Bluetooth settings; an LE one can be found from inside the app.
+3. Open CLUNK and pick the adapter. From then on it connects by itself.
+
+Newer versions install over older ones and keep your data. The APK is a debug build.
 
 ## Safety
 Set it up while parked, and do not operate it while driving. Readings can be wrong or late, so do not rely on them for safety. The app only reads from the vehicle, except when you clear codes yourself. No warranty; see the license.
 
-## Build
-    export JAVA_HOME=~/Android/jdk-21
-    ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-    ./gradlew :app:testDebugUnitTest :app:lintDebug
-    ./gradlew :app:bundleRelease        # app/build/outputs/bundle/release/app-release.aab, for Google Play
+## Data log
+Turn it on under Settings > Data log. It then records continuously from engine start and saves a file at every interval, plus whatever is left when the trip ends.
+- **What is in it:** the standard OBD2 sensors CLUNK can read, plus any custom or hidden ones you have added. That is not everything the vehicle knows. Brand-specific readings, such as oil pressure on some vehicles, are only included once you find and add them.
+- **Where it goes:** `Download/CLUNK`. Only the newest 10 files are kept and older ones are deleted, so move a file to another folder to keep it. The recordings inside the app are not deleted.
+- **Format:** one row per reading, with the columns `time_utc,elapsed_s,type,pid,name,value,unit,note`. Parts of a trip share one timeline and can be joined.
+- **Upload** (off by default): sends each file to an address you enter. Up to 100 unsent files are kept while it is on. `tools/log_receiver.py FOLDER` receives them on your own network.
 
-`local.properties` points at the Android SDK (`~/Android/Sdk`). Needs platform 37.2 and build tools 37.0.0.
-
-## Layout
-- `obd/` no Android code: sensor table, reply parser, ELM327 session, polling order, reconnect loop, simulated truck
-- `bt/` classic serial and Bluetooth LE links
-- `data/` Room database, recorder, CSV/JSON export, dashboard model and Ram preset
-- `render/` one Canvas renderer shared by the phone and the car screen
-- `service/` foreground service that keeps the link and recording alive
-- `ui/` phone screens, `car/` Android Auto screen
+## Android Auto limits
+- **Not on car radios yet:** Google normally only shows apps like this on a real car screen when they come from Google Play, and CLUNK is not there yet. "Unknown sources" in Android Auto's developer settings is enough for Google's simulator (Desktop Head Unit), but is not expected to be enough for a real car.
+- **One spot with maps:** CLUNK is registered as a navigation app, because that is the kind allowed to draw its own gauges. So CLUNK or a map can sit beside your music, but not both at once.
 
 ## Rules the code keeps
 - `ReadOnly` in `Elm327.kt` lists every command ordinary code can send. Clearing codes (mode 04) is not on it: `clearCodes()` is the only way, it needs a confirmation, saves a scan first and refuses unless the engine is confirmed off.
 - Nothing is estimated. Fuel economy, torque and horsepower appear only if the vehicle itself reports fuel flow or torque.
-- It goes online only to upload logs to an address you enter, and to look up a VIN and recalls with NHTSA when you tap that button. The VIN is never put in recordings, logs or uploads. GPS is off until switched on.
+- It goes online only to upload logs to an address you enter, and to look up a VIN and recalls with NHTSA when you tap a button for it. "Check my VIN" opens NHTSA's site with your VIN in the address. The VIN is never put in recordings, logs or uploads. GPS is off until switched on.
 - Unreadable or missing replies never become values. Gaps are recorded as disconnect events and break chart lines.
 - "Vehicle did not answer" is never shown as "no codes".
 - Demo mode is chosen by hand, labelled on every screen and in every export, and forgotten when the app closes.
 
-## Data log
-Settings > Data log: Off, 1, 5 or 10 minutes. While on, the standard OBD2 sensors CLUNK can read from your vehicle are recorded continuously from engine start, plus any custom or hidden ones you have added. That is not everything the vehicle knows: brand-specific readings, such as oil pressure on some vehicles, are only included once you find and add them. At each interval, all the readings received since the last file are saved as a new CSV in `Download/CLUNK`; whatever is left is saved when the trip ends.
-Only the newest 10 files are kept; older ones are deleted from that folder. With upload on, unsent files are kept longer, up to 100. Move a file to another folder to keep it. The recordings inside the app are not deleted.
-Columns: `time_utc,elapsed_s,type,pid,name,value,unit,note`. One row per reading; parts of a trip share one timeline and can be joined.
-Menu > Graphs opens the newest recording; any other can be picked there. Each sensor is drawn on its own scale, and tapping its name shows that scale on the left. Report, PDF has the summary, fuel trim maps, and any sensor against another.
-`tools/log_receiver.py FOLDER` receives uploads on your own network.
+## Build
+    export JAVA_HOME=/path/to/jdk-21
+    ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+    ./gradlew :app:testDebugUnitTest :app:lintDebug
+    ./gradlew :app:bundleRelease        # app/build/outputs/bundle/release/app-release.aab, for Google Play
 
-## Testing over Bluetooth without a vehicle
-`tools/fake_elm.py classic|ble` is a fake adapter that connects to a running Android emulator's virtual radio (needs `pip install bumble grpcio protobuf`).
+Needs JDK 21 and the Android SDK with platform 37.2 and build tools 37.0.0. Put the path to the SDK in `local.properties` as `sdk.dir`.
 
-## Android Auto limits
-Google only runs Car App Library apps on a real car screen when they come from Google Play; an internal test track counts. "Unknown sources" in Android Auto's developer settings is enough for Google's simulator (Desktop Head Unit), but is not expected to be enough for a real car.
-The app uses the navigation category because that is the one that allows custom drawing, so it is meant for private testing, not a public listing. It also means CLUNK and a map app share one spot: either can sit beside your music, but not both at once.
 Release builds only accept Google's Android Auto app as the host; its keys are listed in `res/values/hosts.xml`. They are signed with a key kept outside the project, named in `~/Android/keys/clunk-release.properties`; without that file they come out unsigned.
 
 The package id is `dev.obdash`, from before the app had a name.
+
+## Layout
+- `obd/` no Android code: sensor table, reply parser, ELM327 session, polling order, reconnect loop, simulated truck
+- `bt/` classic serial and Bluetooth LE links
+- `data/` Room database, recorder, log files and export, dashboards and ready-made pages, VIN and recall lookup
+- `render/` one Canvas renderer shared by the phone and the car screen
+- `service/` foreground service that keeps the link and recording alive, GPS and warning sounds
+- `ui/` phone screens, `car/` Android Auto screen
+
+## Testing over Bluetooth without a vehicle
+`tools/fake_elm.py classic|ble` is a fake adapter that connects to a running Android emulator's virtual radio (needs `pip install bumble grpcio protobuf`).
 
 ## Privacy
 No accounts, ads or tracking. See the [privacy policy](PRIVACY.md).
