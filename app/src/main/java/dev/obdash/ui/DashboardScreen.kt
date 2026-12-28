@@ -113,7 +113,7 @@ private fun Pages(core: Core, vehicle: Long, go: (String) -> Unit) {
     if (d != null && adding) {
         val id = (d.widgets.maxOfOrNull { it.id } ?: 0) + 1
         WidgetEditor(core, Widget(id, Kind.DIGITAL, listOf("010C"), Presets.HIDDEN, Presets.HIDDEN), true, { adding = false }) { n ->
-            val (pw, ph) = when (n.kind) { Kind.DIGITAL -> 4 to 3; Kind.GAUGE -> 6 to 6; Kind.CHART -> 12 to 6 }; val (lw, lh) = when (n.kind) { Kind.DIGITAL -> 5 to 4; Kind.GAUGE -> 7 to 7; Kind.CHART -> 12 to 6 }
+            val (pw, ph) = when (n.kind) { Kind.DIGITAL -> 4 to 3; Kind.GAUGE -> 6 to 6; Kind.CHART, Kind.TABLE -> 12 to 6 }; val (lw, lh) = when (n.kind) { Kind.DIGITAL -> 5 to 4; Kind.GAUGE -> 7 to 7; Kind.CHART, Kind.TABLE -> 12 to 6 }
             val p = Grid.freeSpot(d.widgets, false, pw, ph); val l = Grid.freeSpot(d.widgets, true, lw, lh)
             if ((if (land) l else p) != null) { d.widgets += n.copy(portrait = p ?: Presets.HIDDEN, landscape = l ?: Presets.HIDDEN); d.selected = n.id; adding = false }
         }

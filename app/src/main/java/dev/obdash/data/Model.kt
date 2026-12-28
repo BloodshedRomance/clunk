@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-enum class Kind(val label: String) { DIGITAL("Number"), GAUGE("Gauge"), CHART("Chart") }
+enum class Kind(val label: String) { DIGITAL("Number"), GAUGE("Gauge"), CHART("Chart"), TABLE("Table") }
 
 /** Position on the dashboard grid. */
 @Serializable data class Cell(val x: Int, val y: Int, val w: Int, val h: Int) {
@@ -83,29 +83,31 @@ object Presets {
     }
 
     /** One place on a page. The first of [options] the vehicle has, and that is not on the page yet, fills it. */
-    private class Tile(val kind: Kind, val options: List<List<String>>, val set: (Widget) -> Widget = { it })
+    private class Tile(val kind: Kind, val options: List<List<String>>, /** Only sensors whose short name ends like this. */ val only: String = "", val set: (Widget) -> Widget = { it })
     /** Rows share the height by [h], and the tiles in a row share the width. */
     private class Row(val h: Int, vararg val tiles: Tile)
     private fun num(vararg k: String) = Tile(Kind.DIGITAL, k.map { listOf(it) })
     private fun dial(vararg k: String) = Tile(Kind.GAUGE, k.map { listOf(it) })
-    private fun chart(vararg k: String, set: (Widget) -> Widget = { it }) = Tile(Kind.CHART, listOf(k.toList()), set)
-    private fun trims(title: String, vararg k: String) = chart(*k) { it.copy(min = -25.0, max = 25.0, title = title) }
+    /** Zoomed in on where a warm engine sits: 120 to 240 °F. A colder one rests at the low end; the number is always right. */
+    private fun coolant() = Tile(Kind.GAUGE, listOf(listOf("0105"))) { it.copy(min = 440 / 9.0, max = 1040 / 9.0) }
+    private fun chart(vararg k: String, only: String = "", set: (Widget) -> Widget = { it }) = Tile(Kind.CHART, listOf(k.toList()), only, set)
+    private fun table(vararg k: String) = Tile(Kind.TABLE, listOf(k.toList()))
+    private fun trims(title: String, vararg k: String) = chart(*k) { it.copy(min = -25.0, max = 25.0, title = title, seconds = 120) }
 
     /** The two halves of a page: one above the other upright, side by side sideways. */
     private fun rows(p: Page): Pair<List<Row>, List<Row>> = when (p) {
         Page.DRIVE -> listOf(Row(10, dial("010D"))) to
             listOf(Row(6, dial("010C")), Row(4, num("0105"), num("0142", "010F")), Row(4, num("012F", "0104"), num("calc.mpg", "0146", "010F", "0111")))
-        Page.ENGINE -> listOf(Row(6, dial("010C"), dial("0104")), Row(3, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F"))) to
-            listOf(Row(6, chart("010C")), Row(6, chart("0104", "0111")))
-        Page.FUEL -> listOf(Row(4, num("calc.trim1", "0106"), num("calc.trim2", "0108")), Row(8, trims("Bank 1 trims", "0106", "0107"))) to
-            listOf(Row(8, trims("Bank 2 trims", "0108", "0109")), Row(4, chart("010C")))
-        Page.TEMPS -> listOf(Row(7, dial("0105"), dial("015C", "010F")), Row(5, num("010F", "0142"), num("0146"))) to
-            listOf(Row(8, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }))
-        Page.DATA -> listOf(Row(4, dial("010C"), dial("010D"), dial("0104")), Row(4, dial("0111"), dial("calc.boost", "010B", "0110"), dial("0105")),
+        Page.ENGINE -> listOf(Row(12, dial("010C"))) to
+            listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C")))
+        Page.FUEL -> listOf(Row(6, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "012F")), Row(6, table("0106", "0108", "0107", "0109"))) to
+            listOf(Row(6, trims("Short term", "0106", "0108")), Row(6, trims("Long term", "0107", "0109")))
+        Page.TEMPS -> listOf(Row(12, coolant())) to
+            listOf(Row(4, num("015C"), num("010F"), num("0146")), Row(8, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }))
+        Page.DATA -> listOf(Row(4, dial("010C"), dial("010D"), dial("0104")), Row(4, dial("0111"), dial("calc.boost", "010B", "0110"), coolant()),
             Row(2, num("010E"), num("010F"), num("0146", "015C")), Row(2, num("0142"), num("012F"), num("calc.hp", "0144", "0133"))) to
-            listOf(Row(2, num("0106"), num("0107"), num("calc.trim1")), Row(2, num("0108"), num("0109"), num("calc.trim2")),
-                Row(2, num("013C"), num("013D"), num("012E", "0143")), Row(2, num("0114.v"), num("0115.v"), num("0118.v"), num("0119.v")),
-                Row(4, chart("calc.trim1", "calc.trim2") { it.copy(min = -25.0, max = 25.0, title = "Combined trims") }))
+            listOf(Row(7, table("0106", "0108", "0107", "0109", "calc.trim1", "calc.trim2", "0114.v", "0115.v", "0116.v", "0117.v", "0118.v", "0119.v", "013C", "013D")),
+                Row(5, chart("0114.v", "0116.v", "0118.v", only = "S1") { it.copy(title = "O2", seconds = 30) }))
         Page.PERFORMANCE -> listOf(Row(12, dial("010C"))) to
             listOf(Row(6, dial("010D")), Row(3, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("calc.hp", "0104"), num("calc.torque", "010E")))
         else -> emptyList<Row>() to emptyList()
@@ -115,7 +117,7 @@ object Presets {
     private fun flow(p: Page, supported: Set<Int>, cat: Map<String, Sensor>): List<Widget> {
         val used = mutableSetOf<String>(); var id = 0L
         fun pick(t: Tile): Widget? {
-            val s = if (t.kind == Kind.CHART) t.options[0].filter { cat[it]?.availableOn(supported, cat) == true } // A chart may repeat what a number shows.
+            val s = if (t.kind == Kind.CHART || t.kind == Kind.TABLE) t.options[0].filter { cat[it]?.availableOn(supported, cat) == true && cat.getValue(it).short.endsWith(t.only) } // A chart may repeat what a number shows.
                 else t.options.firstOrNull { o -> o.all { it !in used && cat[it]?.availableOn(supported, cat) == true } }.orEmpty()
             if (s.isEmpty()) return null
             if (t.kind != Kind.CHART) used += s
