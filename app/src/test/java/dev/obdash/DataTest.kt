@@ -80,8 +80,23 @@ class DataTest {
         for (sup in listOf(null, small, setOf(0x0C), emptySet())) for (p in Presets.Page.entries) { val ws = Presets.page(p, sup, cat); assertEquals("$p", ws.size, ws.map { it.id }.toSet().size)
             for (land in listOf(false, true)) { val shown = ws.filter { it.cell(land) != Presets.HIDDEN }; for (a in shown) { assertEquals("$p $a", a.cell(land), Grid.clamp(a.cell(land), land)); shown.forEach { b -> assertTrue("$p $sup $land", a.id == b.id || !a.cell(land).overlaps(b.cell(land))) } } }
             if (sup != null) assertTrue("$p $sup", ws.flatMap { it.sensors }.all { cat.getValue(it).availableOn(sup, cat) }) }
-        assertEquals("missing readings are replaced", Presets.basic().size, Presets.page(Presets.Page.BASIC, small, cat).size); assertEquals(listOf("0114.v", "0115.v"), Presets.page(Presets.Page.O2, small, cat).flatMap { it.sensors })
+        assertEquals("missing readings are replaced", Presets.basic().size, Presets.fit(Presets.basic(), small, cat, true).size); assertEquals(listOf("0114.v", "0115.v"), Presets.page(Presets.Page.O2, small, cat).flatMap { it.sensors })
         assertEquals("nothing to change on the Ram", Presets.ram()[0].second, Presets.fit(Presets.ram()[0].second, SimAdapter({ 0 }).let { s -> (1..0x42).filter { s.value(it) != null }.toSet() }, cat))
+    }
+    /** Whatever a vehicle reports, a page it can fill has no holes, and no number shows twice. */
+    @Test fun readyPagesFillTheScreen() {
+        val cat = Sensors.catalog(); val ram = SimAdapter({ 0 }).let { s -> (1..0x46).filter { s.value(it) != null }.toSet() }
+        val oneBank = ram - setOf(0x08, 0x09, 0x18, 0x19, 0x3D); val diesel = setOf(0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x33, 0x42, 0x5C, 0x5E); val torque = ram + setOf(0x5C, 0x5E, 0x62, 0x63)
+        for (sup in listOf(null, ram, oneBank, diesel, torque, setOf(0x0C))) for (p in Presets.starters + Presets.Page.PERFORMANCE) { val ws = Presets.page(p, sup, cat); if (ws.isEmpty()) continue
+            for (land in listOf(false, true)) assertEquals("$p $land $sup", 288, ws.sumOf { it.cell(land).w * it.cell(land).h })
+            val shown = ws.filter { it.kind != Kind.CHART }.flatMap { it.sensors }; assertEquals("$p", shown.size, shown.toSet().size) }
+        fun on(p: Presets.Page, s: Set<Int>) = Presets.page(p, s, cat).flatMap { it.sensors }.toSet()
+        assertTrue("calc.mpg" in on(Presets.Page.DRIVE, diesel)); assertTrue("0146" in on(Presets.Page.DRIVE, ram)); assertTrue("015C" in on(Presets.Page.TEMPS, diesel)); assertTrue("calc.hp" in on(Presets.Page.PERFORMANCE, torque))
+        assertTrue(on(Presets.Page.DATA, ram).size >= 25); assertFalse("0108" in on(Presets.Page.FUEL, oneBank))
+    }
+    @Test fun boostIsMeasuredNotGuessed() {
+        assertEquals(-65.0, Sensors.derive("calc.boost") { mapOf("010B" to 35.0, "0133" to 100.0)[it] }!!, 0.0); assertEquals(40.0, Sensors.derive("calc.boost") { mapOf("010B" to 140.0, "0133" to 100.0)[it] }!!, 0.0)
+        assertNull("no air pressure, no value", Sensors.derive("calc.boost") { mapOf("010B" to 35.0)[it] })
     }
     @Test fun vehiclesKeepTheirOwnSettings() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>(); val s = Settings(c); val a = SavedAdapter("AA", "One", dev.obdash.bt.Radio.CLASSIC); s.adapter(a); s.protocol('6'); s.dashboard(7); s.speed(PollSpeed.FAST); s.dataLog(10); s.logged(setOf("0105")); s.learned(Tune(3), AdapterStats(9))

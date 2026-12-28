@@ -32,13 +32,16 @@ class CarTest {
             File("build/car").mkdirs(); FileOutputStream("build/car/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; return b }
         ctl.moveToState(Lifecycle.State.RESUMED); pump { false.also { Thread.sleep(1) } || core.settings.now.lastDashboard >= 0 }
         shot("no-adapter")
-        core.setDemo(true); pump { core.engine.link.value is Link.Connected && core.engine.live.series("0105")?.lastValue() != null && core.engine.live.series("calc.trim1")?.lastValue() != null }
+        core.setDemo(true); pump { core.engine.link.value is Link.Connected && core.engine.live.series("0105")?.lastValue() != null && core.engine.live.series("010D")?.lastValue() != null }
         assertTrue("" + core.engine.link.value, core.engine.link.value is Link.Connected)
         Thread.sleep(2500); shot("ram")
         val t = screen.onGetTemplate() as NavigationTemplate; val a = t.actionStrip!!.actions
         assertEquals(listOf("Previous", "Next", "Record"), a.map { it.title.toString() })
         core.launch { core.addDashboard(dev.obdash.data.Presets.Page.O2) }; Thread.sleep(1500); var n = 0; pump { ++n > 30 }
-        a[1].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {}); pump { core.engine.live.series("0114.v")?.lastValue() != null }
+        fun tap(i: Int) = a[i].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {})
+        tap(1); pump { core.engine.live.series("010E")?.lastValue() != null }; assertNotNull("Next goes to the Engine page", core.engine.live.series("010E")?.lastValue())
+        // Back past the first page comes around to the last one, which was just added.
+        tap(0); tap(0); pump { core.engine.live.series("0114.v")?.lastValue() != null }
         assertNotNull("the page turn changes what is asked for", core.engine.live.series("0114.v")?.lastValue()); Thread.sleep(2500); shot("o2")
         core.toggleRecording(); pump { core.recorder.current.value != null }; assertEquals("Stop", (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[2].title.toString())
         core.toggleRecording(); pump { core.recorder.current.value == null }; ctl.moveToState(Lifecycle.State.DESTROYED)

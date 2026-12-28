@@ -31,7 +31,7 @@ class SimAdapter(
     private var echo = true
 
     private val pids = listOf(0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x13, 0x14, 0x15,
-        0x18, 0x19, 0x1C, 0x1F, 0x20, 0x21, 0x2F, 0x31, 0x33, 0x3C, 0x3D, 0x40, 0x42)
+        0x18, 0x19, 0x1C, 0x1F, 0x20, 0x21, 0x2E, 0x2F, 0x31, 0x33, 0x3C, 0x3D, 0x40, 0x42, 0x44, 0x46)
 
     override suspend fun open() { if (!linkUp) throw IOException("Simulated adapter is off"); incoming = Channel(Channel.UNLIMITED); echo = true; frozen = false }
     override fun close() { incoming.close() }
@@ -139,8 +139,8 @@ class SimAdapter(
             0x15 -> intArrayOf(((0.66 + w(17.0, 0.05)) * 200).toInt(), 0xFF)
             0x18 -> intArrayOf(((0.45 + w(1.5, 0.36, 2.0)) * 200).toInt(), 0x80)
             0x19 -> intArrayOf(((0.40 + w(1.9, 0.27, 1.0)) * 200).toInt(), 0xFF)
-            0x1C -> intArrayOf(3); 0x1F -> u(t); 0x21 -> u(12.0); 0x2F -> b(150.0); 0x31 -> u(400.0); 0x33 -> b(99.0)
-            0x3C -> u((480 + 380 * drive + 40) * 10); 0x3D -> u((470 + 390 * drive + 40) * 10); 0x42 -> u(14100 + w(5.0, 60.0))
+            0x1C -> intArrayOf(3); 0x1F -> u(t); 0x21 -> u(12.0); 0x2E -> b(60 * drive); 0x2F -> b(150.0); 0x31 -> u(400.0); 0x33 -> b(99.0)
+            0x3C -> u((480 + 380 * drive + 40) * 10); 0x3D -> u((470 + 390 * drive + 40) * 10); 0x42 -> u(14100 + w(5.0, 60.0)); 0x44 -> u((1 - 0.12 * drive) * 32768); 0x46 -> b(47.0)
             else -> null
         }
     }

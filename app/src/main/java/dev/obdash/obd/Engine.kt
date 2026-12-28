@@ -184,7 +184,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             if (ask.size == 1) { if (got.isNotEmpty() || !alreadyFailing) planner.result(ask[0], got.isNotEmpty()) } else got.keys.forEach { planner.result(it, true) }
             for ((pid, d) in got) for (s in byPid[pid].orEmpty()) s.decode(d)?.let { publish(Sample(s.key, it, s.unit, now)) }
             for (s in cat.values) if (s.isDerived && s.inputs.any { k -> cat[k]?.pid in got }) {
-                Sensors.derive(s.key) { k -> live.series(k)?.lastValue()?.takeIf { now - it.first < 3000 }?.second }
+                Sensors.derive(s.key) { k -> live.series(k)?.lastValue()?.takeIf { now - it.first < if (cat[k]?.pace == Pace.SLOW) SLOW_FRESH_MS else 3000 }?.second }
                     ?.let { publish(Sample(s.key, it, s.unit, now)) }
             }
         }
@@ -192,7 +192,9 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
 
     companion object { /** How long every request must fail before the connection counts as lost. */ const val GIVE_UP_MS = 10_000L
         const val QUICK_DROP_MS = 60_000L
-        const val SAFE_BATCH = 3 }
+        const val SAFE_BATCH = 3
+        /** Slow sensors are read every 5 s, so what is worked out from them must accept a reading that old, and one missed turn. */
+        const val SLOW_FRESH_MS = 12_000L }
 
     private suspend fun publish(s: Sample) { live.add(s); _events.emit(EngineEvent.Reading(s)) }
 }
