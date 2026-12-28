@@ -1,6 +1,8 @@
-# OBD app that doesn't suck
+# CLUNK
 
-Working name. The package id stays `dev.obdash`, so updates install over older builds and keep their data.
+Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
+
+The package id stays `dev.obdash`, so updates install over older builds and keep their data.
 
 Android dashboard, logger and code reader for ELM327 Bluetooth adapters. First target: 2007 Ram 1500 4.7L Flex Fuel, Pixel on Android 17.
 Reads only, works offline (no internet permission), no ads or accounts.
