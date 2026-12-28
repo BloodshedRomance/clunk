@@ -97,7 +97,7 @@ object Presets {
     /** The two halves of a page: one above the other upright, side by side sideways. */
     private fun rows(p: Page): Pair<List<Row>, List<Row>> = when (p) {
         Page.DRIVE -> listOf(Row(12, Tile(Kind.GAUGE, listOf(listOf("010D", "010C"), listOf("010D"), listOf("010C"))))) to
-            listOf(Row(7, coolant(), dial("0142", "0111"), dial("012F", "0104")), Row(5, num("calc.mpg", "calc.boost", "010B", "0110"), num("0146", "010F")))
+            listOf(Row(6, coolant(), dial("0142", "0111"), dial("012F", "0104")), Row(6, num("calc.mpg", "calc.boost", "010B", "0110"), num("0146", "010F")))
         Page.ENGINE -> listOf(Row(12, dial("010C"))) to
             listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C")))
         Page.FUEL -> listOf(Row(4, dial("012F")), Row(4, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "0144")), Row(4, table("0106", "0108", "0107", "0109"))) to
