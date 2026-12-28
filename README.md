@@ -11,7 +11,7 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 
 **[Download the latest version](https://github.com/BloodshedRomance/clunk/releases/latest)** for Android 12 or newer, or read [how to install it](#install-the-obd2-app). No adapter yet? Choose "Try it with demo data" when it opens.
 
-**Status: beta.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. Features marked "new" have not been on the road yet, and no other vehicle has been tried, so expect some rough edges. If you try one, [tell us how it went](https://github.com/BloodshedRomance/clunk/issues): the year, make, model and adapter help. Please leave out your VIN. Built with [Claude Code](https://claude.com/claude-code).
+**Status: beta.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. Features marked "new" have not been on the road yet, and only one other vehicle has been tried (a Ford Maverick hybrid, on one short drive), so expect some rough edges. If you try one, [tell us how it went](https://github.com/BloodshedRomance/clunk/issues): the year, make, model and adapter help. Please leave out your VIN. Built with [Claude Code](https://claude.com/claude-code).
 
 ## What it does
 
@@ -57,7 +57,7 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 - **US units by default** (mph, miles, gallons, MPG, psi, °F, and °C for catalysts). Each can be changed under Settings > Units.
 
 ### Android Auto
-The same dashboards on the car screen, full size or beside your music, with page and record buttons. It has run in Google's Android Auto simulator, not yet on a real car radio; see [the limits](#android-auto-limits).
+The same dashboards on the car screen, full size or beside your music, with page and record buttons. It has run on two real car radios, using a private Google Play test copy. The APK from GitHub does not appear on a real radio; see [the limits](#android-auto-limits).
 
 ![The Data page as CLUNK draws it for Android Auto, with readings from the drive](docs/android-auto.png)
 
@@ -85,7 +85,7 @@ Turn it on under Settings > Data log. It then records continuously from engine s
 - **Upload** (off by default): sends each file to an address you enter. Up to 100 unsent files are kept while it is on. `tools/log_receiver.py FOLDER` receives them on your own network.
 
 ## Android Auto limits
-- **Not on car radios yet:** Google normally only shows apps like this on a real car screen when they come from Google Play, and CLUNK is not there yet. "Unknown sources" in Android Auto's developer settings is enough for Google's simulator (Desktop Head Unit), but is not expected to be enough for a real car.
+- **The GitHub version does not show up on car radios:** Google only shows apps like this on a real car screen when they come from a trusted source such as Google Play, and CLUNK is not publicly there yet. "Unknown sources" in Android Auto's developer settings is enough for Google's simulator (Desktop Head Unit), but not for a real car.
 - **One spot with maps:** CLUNK is registered as a navigation app, because that is the kind allowed to draw its own gauges. So CLUNK or a map can sit beside your music, but not both at once.
 
 ## Rules the code keeps

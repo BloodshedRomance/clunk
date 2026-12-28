@@ -18,8 +18,8 @@ android {
         applicationId = "dev.obdash"
         minSdk = 31
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.4.1-beta"
+        versionCode = 17
+        versionName = "0.4.2-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -28,7 +28,11 @@ android {
             keyAlias = k.getProperty("keyAlias"); keyPassword = k.getProperty("keyPassword")
         } }
     }
-    buildTypes { release { signingConfig = signingConfigs.findByName("release") } }
+    buildTypes {
+        // A log server at home usually has no certificate, so the GitHub version may use plain http. The Play version may not.
+        debug { buildConfigField("boolean", "PLAIN_HTTP", "true") }
+        release { signingConfig = signingConfigs.findByName("release"); buildConfigField("boolean", "PLAIN_HTTP", "false") }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests { isIncludeAndroidResources = true } }
@@ -62,3 +66,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
+
+// Google Play has its own package name, so it installs beside the GitHub version, which keeps dev.obdash.
+androidComponents { onVariants(selector().withBuildType("release")) { it.applicationId.set("com.bloodshedromance.clunk") } }

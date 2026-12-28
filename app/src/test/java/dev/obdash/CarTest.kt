@@ -36,7 +36,7 @@ class CarTest {
         assertTrue("" + core.engine.link.value, core.engine.link.value is Link.Connected)
         Thread.sleep(2500); shot("ram")
         val t = screen.onGetTemplate() as NavigationTemplate; val a = t.actionStrip!!.actions
-        assertEquals(listOf("Previous", "Next", "Record"), a.map { it.title.toString() })
+        assertEquals(listOf(R.drawable.ic_car_prev, R.drawable.ic_car_next, R.drawable.ic_car_record), a.map { it.icon!!.icon!!.resId })
         core.launch { core.addDashboard(dev.obdash.data.Presets.Page.O2) }; Thread.sleep(1500); var n = 0; pump { ++n > 30 }
         fun tap(i: Int) = a[i].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {})
         tap(1); pump { core.engine.live.series("010E")?.lastValue() != null }; assertNotNull("Next goes to the Engine page", core.engine.live.series("010E")?.lastValue())
@@ -47,8 +47,20 @@ class CarTest {
         val tall = Bitmap.createBitmap(480, 1000, Bitmap.Config.ARGB_8888); screen.paint(Canvas(tall), RectF(0f, 0f, 480f, 1000f), 1.33f)
         FileOutputStream("build/car/tall.png").use { tall.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val upright = DashScreen::class.java.getDeclaredField("wide").apply { isAccessible = true }; assertFalse(upright.getBoolean(screen)); shot("wide-again"); assertTrue(upright.getBoolean(screen))
-        core.toggleRecording(); pump { core.recorder.current.value != null }; assertEquals("Stop", (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[2].title.toString())
+        core.toggleRecording(); pump { core.recorder.current.value != null }; assertEquals(R.drawable.ic_car_stop, (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[2].icon!!.icon!!.resId)
         core.toggleRecording(); pump { core.recorder.current.value == null }; ctl.moveToState(Lifecycle.State.DESTROYED)
+    }
+
+    @Test fun theDialsFillTheScreen() {
+        fun r(l: Int, t: Int, r: Int, b: Int) = android.graphics.Rect(l, t, r, b)
+        assertEquals("nothing reported yet", r(0, 0, 800, 400), dev.obdash.car.room(null, 800, 400))
+        // These areas are what Android Auto reported on an 800x480 and a 1280x720 screen.
+        assertEquals("full screen, space kept for the buttons", r(12, 12, 788, 388), dev.obdash.car.room(r(12, 88, 788, 388), 800, 400))
+        assertEquals("small split screen", r(22, 24, 464, 376), dev.obdash.car.room(r(22, 34, 464, 376), 800, 400))
+        assertEquals("full screen, buttons in a column", r(100, 16, 1174, 684), dev.obdash.car.room(r(100, 16, 1174, 684), 1190, 700))
+        assertEquals("left of the split", r(12, 16, 758, 684), dev.obdash.car.room(r(12, 96, 758, 684), 1190, 700))
+        assertEquals("right of the split", r(792, 24, 1178, 676), dev.obdash.car.room(r(792, 88, 1178, 676), 1190, 700))
+        assertEquals("an area that does not fit", r(0, 0, 800, 400), dev.obdash.car.room(r(12, 96, 1174, 684), 800, 400))
     }
 
     @Test fun releaseBuildsOnlyTrustAndroidAuto() {

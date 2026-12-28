@@ -179,12 +179,18 @@ private fun openLogFolder(c: Context): String? {
 
 @Composable
 fun GpsCard(core: Core) {
-    val c = LocalContext.current; val p by core.settings.flow.collectAsStateWithLifecycle(); var refused by remember { mutableStateOf(false) }
+    val c = LocalContext.current; val p by core.settings.flow.collectAsStateWithLifecycle(); var refused by remember { mutableStateOf(false) }; var telling by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Gps.allowed(c)) core.setGps(true) else refused = true }
-    Card(Modifier.clickable { if (p.gps) core.setGps(false) else if (Gps.allowed(c)) core.setGps(true) else ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text("GPS speed and track", color = Ink); Text("Adds where you drove to recordings and to any file you share or upload.", color = Ink2, fontSize = 13.sp)
+    Card(Modifier.clickable { if (p.gps) core.setGps(false) else telling = true }) { Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("GPS speed and track", color = Ink); Text("Adds where you drove to recordings and to any file you share or upload. Works in the background while connected to the vehicle.", color = Ink2, fontSize = 13.sp)
             if (refused) Text("Android needs the precise location permission for this.", color = Warn, fontSize = 13.sp) }; Switch(p.gps, null) } }
+    // Said before Android asks, and nothing is read until the person agrees.
+    if (telling) AlertDialog({ telling = false }, { TextButton({ telling = false; if (Gps.allowed(c)) core.setGps(true) else ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Turn on") } },
+        dismissButton = { TextButton({ telling = false }) { Text("Not now") } }, title = { Text("Record your location?") }, text = { Text(GPS_NOTICE) })
 }
+
+const val GPS_NOTICE = "CLUNK collects your location to show GPS speed and to record where you drove, even when the app is closed or not in use, for as long as it is connected to your vehicle.\n\n" +
+    "It is saved on this device in recordings and log files. It leaves the device only in files you share, or in log files if you have set up uploading.\n\nYou can turn this off here at any time."
 
 @Composable
 fun UploadCard(core: Core) {
