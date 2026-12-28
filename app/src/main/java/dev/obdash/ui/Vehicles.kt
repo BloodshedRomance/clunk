@@ -9,7 +9,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,17 +37,21 @@ internal fun NameDialog(title: String, start: String, label: String, close: () -
 fun VehiclesScreen(core: Core, back: () -> Unit) {
     val p by core.settings.flow.collectAsStateWithLifecycle(); val list by core.vehicles.flow.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<Vehicle?>(null) }; var adding by remember { mutableStateOf(false) }; var sure by remember { mutableStateOf<Long?>(null) }
-    Titled("Vehicles", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState(); val scope = rememberCoroutineScope(); var recallsAt by remember { mutableIntStateOf(0) }
+    Titled("Vehicles", back) { Column(Modifier.verticalScroll(scroll)) {
         Text("Optional. Each vehicle keeps its own dashboards, adapter and custom sensors.", color = Ink2, fontSize = 13.sp)
         for (v in list) { val on = v.id == p.vehicle
             Card(Modifier.clickable(enabled = !on) { core.launch { core.switchVehicle(v.id) } }) {
                 Text(v.name.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
                 Text(listOfNotNull(if (on && list.size > 1) "In use now" else if (!on) "Tap to use" else null, v.details).joinToString(" · ").ifEmpty { "No details yet" }, color = Ink2, fontSize = 13.sp)
+                val n = v.openRecalls.size; if (n > 0) Row(Modifier.clickable(enabled = on) { scope.launch { scroll.animateScrollTo(recallsAt) } }.padding(vertical = 8.dp)) {
+                    Text("⚠ $n recall${if (n == 1) "" else "s"} to check", color = Warn, modifier = Modifier.weight(1f)); if (on) Text("Show", color = Accent) }
                 Row { TextButton({ renaming = v }) { Text("Rename") }
                     if (list.size > 1) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
             } }
         TextButton({ adding = true }) { Text("Add a vehicle") }
-        list.firstOrNull { it.id == p.vehicle }?.let { v -> key(v.id) { VinCard(core, v); RecallCard(core, v) } }
+        list.firstOrNull { it.id == p.vehicle }?.let { v -> key(v.id) { VinCard(core, v) { scope.launch { scroll.animateScrollTo(recallsAt) } }
+            Box(Modifier.onGloballyPositioned { recallsAt = it.positionInParent().y.toInt() }) { if (p.recalls || v.recalls != null) RecallCard(core, v, p.recalls) } } }
         if (list.size > 1) Card(Modifier.clickable { core.settings.byVin(!p.byVin) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Recognize my vehicle by VIN", color = Ink)
             Text("After connecting, switches to the vehicle with the same saved VIN.", color = Ink2, fontSize = 13.sp) }; Switch(p.byVin, null) } }
     } }
@@ -53,7 +61,7 @@ fun VehiclesScreen(core: Core, back: () -> Unit) {
 
 /** Recalls stay here until each one is dealt with. */
 @Composable
-private fun RecallCard(core: Core, v: Vehicle) {
+private fun RecallCard(core: Core, v: Vehicle, on: Boolean) {
     val m = v.model ?: return; val c = LocalContext.current; val scope = rememberCoroutineScope(); var busy by remember { mutableStateOf(false) }; var note by remember { mutableStateOf<String?>(null) }; var open by remember { mutableStateOf<String?>(null) }; var all by remember { mutableStateOf(false) }
     val left = v.openRecalls; val done = v.recalls.orEmpty().size - left.size
     Card { Text(if (v.checked == 0L) "Recalls not checked yet" else if (v.recalls == null) "No recall list found" else if (left.isEmpty()) "No recalls left to check" else "${left.size} recall${if (left.size == 1) "" else "s"} to check", color = if (left.isEmpty()) Ink else Warn)
@@ -62,7 +70,7 @@ private fun RecallCard(core: Core, v: Vehicle) {
         if (left.any { it.doNotDrive }) Text("NHTSA says not to drive affected vehicles until they are repaired. Check your VIN first.", color = Color(0xFFEB6263), modifier = Modifier.padding(top = 6.dp))
         Row { TextButton({ (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("VIN", v.vin))
                 try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Recalls.PAGE))) } catch (e: android.content.ActivityNotFoundException) { note = "Open ${Recalls.PAGE} in a browser." } }) { Text("Check my VIN") }
-            TextButton({ busy = true; note = null; scope.launch { try { core.checkRecalls(v.id, m) } catch (e: java.io.IOException) { note = "Recalls could not be checked: ${e.message ?: "no answer"}" } finally { busy = false } } }, enabled = !busy) { Text("Refresh") } }
+            if (on) TextButton({ busy = true; note = null; scope.launch { try { core.checkRecalls(v.id, m) } catch (e: java.io.IOException) { note = "Recalls could not be checked: ${e.message ?: "no answer"}" } finally { busy = false } } }, enabled = !busy) { Text("Refresh") } }
         Text("Check my VIN copies it and opens NHTSA's site, where you can paste it. Repairs are free.", color = Ink2, fontSize = 13.sp)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); note?.let { Text(it, color = Warn, fontSize = 13.sp) }
         for (r in if (all) v.recalls.orEmpty() else left) { val settled = r.campaign in v.settled
@@ -75,10 +83,11 @@ private fun RecallCard(core: Core, v: Vehicle) {
 }
 
 @Composable
-private fun VinCard(core: Core, v: Vehicle) {
+private fun VinCard(core: Core, v: Vehicle, showRecalls: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope()
-    var text by remember(v.vin) { mutableStateOf(v.vin) }; var note by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var found by remember { mutableStateOf<String?>(null) }
-    fun save(vin: String) { core.vehicles.update(v.id) { if (it.vin == vin) it else it.copy(vin = vin, details = null, model = null, recalls = null, checked = 0, settled = emptySet()) } }
+    val p by core.settings.flow.collectAsStateWithLifecycle()
+    var text by remember(v.vin) { mutableStateOf(v.vin) }; var note by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var found by remember { mutableStateOf<String?>(null) }; var checking by remember { mutableStateOf(false) }
+    fun save(vin: String) { core.vehicles.update(v.id) { it.withVin(vin) } }
     fun work(what: String, f: suspend () -> Unit) { busy = true; note = null; scope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { note = "$what: ${e.message ?: "no answer"}" } finally { busy = false } } }
     Card { Text("VIN", color = Ink); Text("Stays on this device. It is never put in recordings, log files or uploads.", color = Ink2, fontSize = 13.sp)
         OutlinedTextField(text, { text = Vin.clean(it).take(17); found = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read it or type it") })
@@ -90,13 +99,20 @@ private fun VinCard(core: Core, v: Vehicle) {
         }
         if (demo) Text("Not available in demo mode.", color = Ink2, fontSize = 13.sp) else if (link !is Link.Connected) Text("Connect to the vehicle to read it.", color = Ink2, fontSize = 13.sp)
         if (text.isNotEmpty() && why == null) {
+            Row(Modifier.fillMaxWidth().toggleable(p.recalls, role = Role.Checkbox) { core.settings.recalls(it) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(p.recalls, null); Column(Modifier.padding(start = 10.dp)) {
+                Text("Also check for safety recalls", color = Ink); Text("Sends only the make, model and year to NHTSA, not the VIN.", color = Ink2, fontSize = 13.sp) } }
             OutlinedButton({ val vin = text; work("Lookup failed") { val r = withContext(Dispatchers.IO) { VinLookup.read(vin, VinLookup.fetch(vin)) }
-                if (r == null) note = "The service does not know this VIN." else { core.vehicles.update(v.id) { (if (it.vin == vin) it else Vehicle(name = it.name)).copy(vin = vin, details = listOfNotNull(r.name, r.details).joinToString(", "), model = r.model) }; found = r.name
-                    r.model?.let { m -> try { core.checkRecalls(v.id, m) } catch (e: java.io.IOException) { note = "Recalls could not be checked: ${e.message ?: "no answer"}" } } } } }, enabled = !busy) { Text("Look up details") }
-            Text("Sends the VIN to NHTSA, the US government's free service, and checks for recalls.", color = Ink2, fontSize = 13.sp)
+                if (r == null) note = "The service does not know this VIN." else { core.vehicles.update(v.id) { it.withVin(vin).copy(details = listOfNotNull(r.name, r.details).joinToString(", "), model = r.model) }; found = r.name
+                    if (core.settings.now.recalls) r.model?.let { m -> checking = true; try { core.checkRecalls(v.id, m) } catch (e: java.io.IOException) { note = "Recalls could not be checked: ${e.message ?: "no answer"}" } finally { checking = false } } } } }, enabled = !busy) { Text("Look up details") }
+            Text("Sends the VIN to NHTSA, the US government's free service, to find the model and engine.", color = Ink2, fontSize = 13.sp)
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-        found?.let { n -> Text(n, color = Ink, modifier = Modifier.padding(top = 8.dp)); if (n != v.name) TextButton({ core.vehicles.update(v.id) { it.copy(name = n.take(40)) } }) { Text("Use as the name") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); if (checking) Text("Checking for recalls. This can take up to a minute.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        found?.let { n -> Text(n, color = Ink, modifier = Modifier.padding(top = 8.dp))
+            // The list is below the edge of the screen, so say here that there is one.
+            val left = v.openRecalls.size
+            if (left > 0) Text("$left recall${if (left == 1) "" else "s"} found. Scroll down for details.", color = Color(0xFFEB6263), modifier = Modifier.fillMaxWidth().clickable { showRecalls() }.padding(vertical = 6.dp))
+            else if (v.checked > 0 && !checking) Text(if (v.recalls == null) "NHTSA has no recall list under this model name." else if (v.recalls.isEmpty()) "No recalls listed for this model." else "No recalls left to check.", color = Ink2, fontSize = 13.sp)
+            if (n != v.name) TextButton({ core.vehicles.update(v.id) { it.copy(name = n.take(40)) } }) { Text("Use as the name") }
             Presets.suggest(n)?.let { s -> TextButton({ core.launch { core.addDashboard(s) }; found = null; note = "Added the ${s.label} dashboard." }) { Text("Add the ${s.label} dashboard") } } }
         note?.let { Text(it, color = Warn, fontSize = 13.sp) } }
 }

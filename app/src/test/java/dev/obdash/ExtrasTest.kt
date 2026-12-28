@@ -165,6 +165,7 @@ class ExtrasTest {
         assertEquals("worst first, no parts sold separately, none twice", listOf("16V352000", "15V313000", "07V413000"), l.map { it.campaign }); assertEquals("2016-05-24", l[0].date); assertEquals("a b", l[0].problem); assertTrue(l[0].doNotDrive)
         assertTrue(asked[0], asked[0].endsWith("make=DODGE&model=Ram%201500&modelYear=2007"))
         assertNull("an unknown name is not a clean bill", Recalls.find(car.model!!) { 400 to "" }); assertEquals(emptyList<Recall>(), Recalls.find(car.model!!) { 200 to body() }); assertTrue(runCatching { Recalls.find(car.model!!) { 503 to "" } }.exceptionOrNull() is java.io.IOException)
+        val old = car.copy(id = 2, name = "Van", recalls = l, checked = 5, settled = setOf("x")); assertEquals(old, old.withVin("x")); assertEquals("another VIN keeps only the entry itself", Vehicle("y", "Van", id = 2), old.withVin("y"))
         val s = VehicleStore(ctx, "recalls"); s.update(1) { car.copy(recalls = l, settled = setOf("16V352000")) }; assertEquals(2, VehicleStore(ctx, "recalls").get(1)!!.openRecalls.size)
     }
     @Test fun uploadCountsOnlyARealSuccess() {
