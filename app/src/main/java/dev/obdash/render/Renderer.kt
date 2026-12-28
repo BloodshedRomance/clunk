@@ -124,7 +124,7 @@ class Marks(val all: List<Mark>, val thousands: Boolean) {
 }
 
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
-class Renderer(private val dp: Float) {
+class Renderer(private val dp: Float, /** Off where something else, like a car tile, already says the name. */ private val names: Boolean = true) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); fontFeatureSettings = "tnum" }
     /** For the big numbers: narrow, so they can be larger. */
@@ -159,7 +159,12 @@ class Renderer(private val dp: Float) {
         return if (!f.connected || age > staleAfter(s)) Shown(r.second, true, age(age)) else Shown(r.second, false, null)
     }
 
-    private fun label(w: Widget, s: Sensor) = w.title?.takeIf { it.isNotBlank() } ?: s.short
+    /** The reading in words. Null if the last one is too old to show as current. */
+    fun reading(w: Widget, s: Sensor, f: Frame): String? = shown(s, f).let { if (it.stale || it.value == null) null else num(w, s, it.value) + " " + w.shown(s) }
+    /** Why there is no fresh number. */
+    fun note(s: Sensor, f: Frame): String? = shown(s, f).note
+
+    fun label(w: Widget, s: Sensor) = w.title?.takeIf { it.isNotBlank() } ?: s.short
     private fun num(w: Widget, s: Sensor, v: Double): String {
         val u = w.shown(s)
         val d = w.decimals ?: Units.digits(s, u)
@@ -182,7 +187,7 @@ class Renderer(private val dp: Float) {
     private fun digital(c: Canvas, r: RectF, w: Widget, s: Sensor, f: Frame) {
         val sh = shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value)
         val hs = (r.height() * .19f).coerceIn(11 * dp, 18 * dp)
-        header(c, r, w, s, sh, warn, hs)
+        header(c, r, w, s, sh, warn, hs, names)
         val cy = r.top + 8 * dp + hs + (r.height() - 8 * dp - hs) / 2
         if (sh.value == null) {
             fit(c, "—", r.centerX(), cy, r.width(), r.height() * .3f, Colors.INK2, Paint.Align.CENTER)
@@ -212,11 +217,11 @@ class Renderer(private val dp: Float) {
             val gap = 6 * dp; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - hs - gap) / k)
             // A large dial has its scale inside, so nothing hangs below the arc.
             val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - hs - gap - rad * tall) / 2
-            fit(c, (if (warn) "⚠ " else "") + name(w, s), r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
+            if (names || warn) fit(c, (if (warn) "⚠ " else "") + if (names) name(w, s) else "", r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
             modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + hs + gap + rad, rad)); if (warn) border(c, r); return
         }
         // A bar has its name right beside the number instead.
-        header(c, r, w, s, sh, warn, hs, !wide)
+        header(c, r, w, s, sh, warn, hs, !wide && names)
         val top = r.top + 12 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 28 * dp) / 2, h / 1.72f)
         val d = Dial(c, w, s, sh, warn, hs, r.centerX(), top + rad + (h - rad * 1.72f) / 2, rad)
         if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else bar(d, r, r.top + 8 * dp)

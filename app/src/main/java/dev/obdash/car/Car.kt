@@ -41,11 +41,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Android Auto entry point. Shows the same saved dashboards as the phone, drawn by the same code. */
-class DashCarService : CarAppService() {
+class DashCarService : ClunkCarService({ DashScreen(it) })
+
+abstract class ClunkCarService(private val first: (CarContext) -> Screen) : CarAppService() {
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
         else HostValidator.Builder(applicationContext).addAllowedHosts(R.array.car_hosts).build()
-    override fun onCreateSession() = object : Session() { override fun onCreateScreen(i: Intent): Screen = DashScreen(carContext) }
+    override fun onCreateSession() = object : Session() { override fun onCreateScreen(i: Intent): Screen = first(carContext) }
 }
 
 class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleObserver {
