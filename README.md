@@ -20,6 +20,7 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 - US units by default (mph, miles, gallons, MPG, psi, °F, and °C for catalysts). Each can be changed under Settings > Units.
 - Report: summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
+- Find hidden sensors: tries brand-specific codes while parked and lists the ones that answer, so you can log, identify and share them. Read requests only.
 - Custom sensors, warning sounds with their own volume (built-in or from the phone), GPS track, 0-60 and quarter mile timing.
 - An Android Auto screen, with the limits described below.
 

@@ -5,7 +5,7 @@ sealed interface Reply {
     data class Data(val messages: List<EcuMessage>) : Reply
     data object NoData : Reply
     /** The adapter does not know the command, or the vehicle refused it. */
-    data class Rejected(val text: String) : Reply
+    data class Rejected(val text: String, /** The vehicle's own reason code. */ val reason: Int? = null) : Reply
     /** The adapter works but the vehicle bus does not (ignition off, wrong protocol, wiring). */
     data class BusError(val text: String) : Reply
     /** Damaged or cut-off text. Never turned into a value. */
@@ -46,7 +46,7 @@ object Parser {
         val mode = request.take(2).toIntOrNull(16) ?: return Reply.Data(msgs)
         val good = msgs.filter { it.bytes.isNotEmpty() && it.bytes[0] == mode + 0x40 }
         if (good.isNotEmpty()) return Reply.Data(good)
-        if (msgs.any { it.bytes.size >= 2 && it.bytes[0] == 0x7F }) return Reply.Rejected("refused by vehicle")
+        msgs.lastOrNull { it.bytes.size >= 2 && it.bytes[0] == 0x7F }?.let { return Reply.Rejected("refused by vehicle", it.bytes.getOrNull(2)) }
         return Reply.Garbled(OTHER)
     }
 

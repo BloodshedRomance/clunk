@@ -5,7 +5,7 @@ CLUNK is a free, open source vehicle dashboard by BloodshedRomance. It has no ac
 
 ## What stays on your device
 - **Vehicle data:** sensor readings, trouble codes, recordings and log files. Log files are saved in `Download/CLUNK`.
-- **Your vehicle's VIN**, if you enter it or ask the app to read it. It is never put in recordings, log files or uploads.
+- **Your vehicle's VIN**, if you enter it or ask the app to read it. It is never put in recordings, log files or uploads. After connecting, the app also reads the VIN once by itself to see what kind of vehicle it is. From that it keeps only the nine characters for maker, model, engine and year, not the ones that identify your vehicle.
 - **Location**, only if you switch GPS on. It is recorded with your trips while the app is connected to the vehicle, including while the app is in the background, and is saved in recordings and log files.
 - **Bluetooth:** used only to find your adapter and talk to it.
 

@@ -88,6 +88,21 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, System.currentTimeMillis()) }
     suspend fun health(): Health = onLink("health check") { e, i -> e.health(i) }
     suspend fun readVin(): String? = onLink<List<String>>("VIN request") { e, i -> listOfNotNull(e.readVin(i)) }.firstOrNull()
+    /** Modules that can be asked for brand-specific codes, the engine computer first. Blank means asking without an address. */
+    suspend fun modules(): List<String> = onLink("module search") { e, i -> e.modules(i) }
+    /** Tries some codes on one module. Refuses while the vehicle moves, unless [moving], or when its battery runs low. */
+    suspend fun probe(module: String, codes: List<String>, moving: Boolean = false): Finder.Turn = onLink("search") { e, i ->
+        val alive = listOf(0x0C, 0x0D).filter { it in i.supported }
+        suspend fun look() = alive.flatMap { e.read(listOf(it), i).first.toList() }.toMap()
+        val now = if (alive.isEmpty()) emptyMap() else look().ifEmpty { look() }
+        val volts = if (now[0x0C]?.all { it == 0 } == true) e.batteryVolts() else null
+        when {
+            alive.isNotEmpty() && now.isEmpty() -> Finder.Turn.Stop("The vehicle stopped answering. Check that the ignition is on.")
+            !moving && (now[0x0D]?.getOrNull(0) ?: 0) > 0 -> Finder.Turn.Stop("Paused because the vehicle is moving. Continue when it is parked.")
+            volts != null && volts < Finder.LOW_VOLTS -> Finder.Turn.Stop("Paused because the battery is down to $volts V. Start the engine or continue later.")
+            else -> Finder.Turn.Got(e.probe(module, codes, i))
+        }
+    }
     /** Null when cleared, otherwise why not. */
     suspend fun clearCodes(): String? = onLink<List<String>>("request") { e, i -> listOfNotNull(e.clearCodes(i)) }.firstOrNull()
 
@@ -159,7 +174,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             val log = pids(logged).ifEmpty { if (visible.isEmpty()) setOf(0x0C) else emptySet() }
             val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, minOf(pace.batch, batchCap, elm.maxBatch(info)))
             val shown = visibleBy.values.flatten().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
-            for (k in extra.next(clock(), shown, kept, { Pace.MEDIUM }, 1)) {
+            for (k in extra.next(clock(), shown, kept, { if (it in shown) Pace.MEDIUM else cat[it]?.pace ?: Pace.MEDIUM }, 1)) {
                 val s = cat.getValue(k); extra.asked(listOf(k), clock()); val d = elm.readCustom(s.custom!!, info); extra.result(k, d != null)
                 d?.let(s.decode)?.let { publish(Sample(s.key, it, s.unit, clock())) }
             }

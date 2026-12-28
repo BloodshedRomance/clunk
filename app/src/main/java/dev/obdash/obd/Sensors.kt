@@ -1,7 +1,7 @@
 package dev.obdash.obd
 
 /** How often a sensor is worth asking for. Fast-moving signals get more of the adapter's limited bandwidth. */
-enum class Pace(val targetMs: Long) { FAST(0), MEDIUM(500), SLOW(5000) }
+enum class Pace(val targetMs: Long) { FAST(0), MEDIUM(500), SLOW(5000), /** Sensors nobody has identified yet. */ RARE(10_000) }
 
 /**
  * One readable value. [key] is stable and is what gets logged: "010C" for a whole PID,

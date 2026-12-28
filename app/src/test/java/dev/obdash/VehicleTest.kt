@@ -17,6 +17,20 @@ class VehicleTest {
     private fun wait(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000
         while (!ok()) { assertTrue(what, System.currentTimeMillis() < end); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); Thread.sleep(20) } }
 
+    @Test fun offersTheSearchOnceAndKeepsItPerVehicle() {
+        val core = ApplicationProvider.getApplicationContext<App>().core; val sim = SimAdapter(core.clock, 1).apply { lacks = setOf(0x0D) }; core.stand = sim
+        core.settings.adapter(SavedAdapter("AA", "Sim", Radio.CLASSIC)); core.useAdapter(); wait("offered") { core.offer.value != null }
+        assertEquals("1M8GDM9AK", core.settings.kind); assertEquals(1L, core.offer.value!!.vehicle); assertEquals("only the kind is kept", "", core.vehicles.get(1)!!.vin)
+        core.startSearch(); assertNull("not asked again", core.offer.value); assertTrue(core.settings.offered); wait("found some") { core.finder.state.value.search.hits.isNotEmpty() }
+        core.stopSearch(); wait("stopped and saved") { !core.finder.state.value.running && core.settings.search.hits.isNotEmpty() }; val had = core.settings.search
+        core.addCustom(had.hits.map { it.sensor(0) }); assertEquals(had.hits.size, core.settings.now.custom.size); wait("the data log takes them") { core.available().count { it.custom != null } == had.hits.size }
+
+        // Another kind of vehicle on the same adapter is noticed, and one added on its own starts from nothing.
+        sim.vin = "1D7HA18P17S000000".let { v -> (("0123456789X").map { v.take(8) + it + v.drop(9) }).first { dev.obdash.data.Vin.problem(it) == null } }
+        core.startSearch(); wait("noticed") { core.finder.state.value.note?.contains("different kind") == true }; assertEquals(had, core.settings.search)
+        runBlocking { core.addVehicle("Ram") }; assertFalse(core.finder.state.value.search.started); assertTrue(core.settings.now.custom.isEmpty()); wait("offered again") { core.offer.value?.vehicle == 2L }; assertEquals("2007 Dodge", core.offer.value!!.about)
+        runBlocking { core.switchVehicle(1) }; assertEquals(had, core.finder.state.value.search); assertEquals(had.hits.size, core.settings.now.custom.size); runBlocking { core.release() }
+    }
     @Test fun firstConnectionAndRecognizingVehicles() {
         val core = ApplicationProvider.getApplicationContext<App>().core
         fun pages(v: Long) = runBlocking { core.dao.dashboardsNow(v) }

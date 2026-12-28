@@ -85,6 +85,10 @@ private fun Pages(core: Core, vehicle: Long, go: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         val d = draft
         if (d == null) StatusBar(core, pages.getOrNull(pager.currentPage)?.first?.name ?: "", go, { renaming = pages.getOrNull(pager.currentPage)?.first }) { choosing = true } else EditBar(d, land, { draft = null }, { adding = true }, ::save, if (pages.size > 1) ({ scope.launch { core.dao.deleteDashboard(d.dashboard.id); draft = null } }) else null)
+        val offer = core.offer.collectAsStateWithLifecycle().value
+        if (d == null && offer != null && offer.vehicle == vehicle) Column(Modifier.fillMaxWidth().background(Tile).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Text(if (offer.known > 0) "CLUNK knows ${offer.known} extra sensors for this ${offer.about ?: "vehicle"}." else "This ${offer.about ?: "vehicle"} may have more sensors than the standard ones. CLUNK can look for them while it is parked.", color = Ink, fontSize = 13.sp)
+            Row { TextButton({ core.offerSeen(); go("find") }) { Text("Show me") }; TextButton({ core.offerSeen() }) { Text("No thanks", color = Ink2) } } }
         HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = d == null, key = { pages[it].first.id }) { i ->
             val (dash, saved) = pages[i]; val editing = d != null && d.dashboard.id == dash.id
             PageView(core, if (editing) d.widgets else saved, land, if (editing) d else null, Modifier.fillMaxSize().pointerInput(dash, editing) {

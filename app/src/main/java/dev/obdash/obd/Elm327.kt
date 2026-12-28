@@ -30,7 +30,7 @@ class NotAnElm(message: String) : IOException(message)
  */
 object ReadOnly {
     private val at = Regex("AT(Z|E0|L0|S0|H1|AT1|CAF1|I|DPN|RV|SPA?[0-9A-C]|SH7(DF|E[0-7]))")
-    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|0902")
+    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}1?|22[0-9A-F]{4}1?|0902")
     fun allows(cmd: String) = at.matches(cmd) || obd.matches(cmd)
 }
 
@@ -247,6 +247,34 @@ class Elm327(private val t: Transport) {
             val r = Parser.parse(command(c.request), info.protocol, c.request) as? Reply.Data ?: return null
             return r.messages.firstNotNullOfOrNull { c.payload(it.bytes) }
         } finally { if (aim) command("ATSH7DF") }
+    }
+
+    private var shortOk = true; private var shortFails = 0
+    /** Asks for one brand-specific code. A trailing 1 saves waiting for further answers; adapters that trip over it are asked the long way. */
+    private suspend fun probe(code: String, short: Boolean, info: AdapterInfo): Probe {
+        suspend fun ask(c: String) = Parser.parse(command(c, 2500, 2500), info.protocol, c)
+        var r = if (short && shortOk) ask(code + "1") else ask(code)
+        val pending = r is Reply.Rejected && r.reason == 0x78
+        if (short && shortOk && (r is Reply.Garbled || r is Reply.Rejected && r.reason == null || pending)) {
+            r = ask(code); if (!pending && r !is Reply.Garbled && ++shortFails >= 3) shortOk = false }
+        return when (r) {
+            is Reply.Data -> r.messages.firstNotNullOfOrNull { m -> val want = listOf(code.take(2).toInt(16) + 0x40) + code.drop(2).chunked(2).map { it.toInt(16) }
+                if (m.bytes.size > want.size && want.indices.all { m.bytes[it] == want[it] }) Probe.Answer(m.bytes.copyOfRange(want.size, m.bytes.size)) else null } ?: Probe.No
+            is Reply.Rejected -> when (r.reason) { null -> Probe.Silent; 0x11, 0x7F -> Probe.Never; else -> Probe.No }
+            is Reply.BusError, is Reply.Garbled, Reply.NoData -> Probe.Silent
+        }
+    }
+    /** If this fails the adapter is reset, which also restores its address, so there is nothing to undo here. */
+    suspend fun probe(module: String, codes: List<String>, info: AdapterInfo): List<Probe> {
+        if (module.isNotEmpty()) command("ATSH$module")
+        val out = codes.map { probe(it, module.isNotEmpty(), info) }
+        if (module.isNotEmpty()) command("ATSH7DF")
+        return out
+    }
+    suspend fun modules(info: AdapterInfo): List<String> {
+        if (info.protocol !in "68") return listOf("")
+        val known = info.ecus.keys.mapNotNull { it.toIntOrNull(16) }.filter { it in 0x7E8..0x7EF }.map { "%03X".format(it - 8) }.sorted()
+        return known + (0x7E0..0x7E7).map { "%03X".format(it) }.filter { m -> m !in known && probe(m, listOf("220100", "2101"), info).any { it != Probe.Silent } }
     }
 
     suspend fun health(info: AdapterInfo): Health {

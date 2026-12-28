@@ -9,6 +9,8 @@ data class CustomSensor(
     val unit: String = "", val min: Double = 0.0, val max: Double = 100.0,
     /** CAN address of one module (7E0 to 7E7), or blank to ask everyone. */
     val module: String = "",
+    /** Read only now and then unless it is on screen, so many of these can be logged without slowing the rest. */
+    val slow: Boolean = false,
 ) {
     val key get() = "custom.$id"
 
@@ -22,7 +24,7 @@ data class CustomSensor(
     }
 
     fun sensor(): Sensor { val f = Formula(formula)
-        return Sensor(key, null, name, short.ifBlank { name }.take(16), unit, min, max, if (max - min < 20) 2 else 0, Pace.MEDIUM, custom = this) { d -> f.eval(d)?.takeIf { it.isFinite() } } }
+        return Sensor(key, null, name, short.ifBlank { name }.take(16), unit, min, max, if (max - min < 20) 2 else 0, if (slow) Pace.RARE else Pace.MEDIUM, custom = this) { d -> f.eval(d)?.takeIf { it.isFinite() } } }
 
     /** Bytes after the echoed request, or null if this message answers something else. */
     fun payload(b: IntArray): IntArray? {
@@ -48,6 +50,9 @@ data class CustomSensor(
             }
             return ok to bad
         }
+        /** The same format, for sharing. Opens in this app and in Torque. */
+        fun exportTorque(l: List<CustomSensor>): String { fun q(s: String) = "\"" + s.replace("\"", "\"\"").replace('\n', ' ') + "\""
+            return "Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\n" + l.joinToString("") { listOf(q(it.name), q(it.short), it.request, q(it.formula), it.min.toString(), it.max.toString(), q(it.unit), it.module).joinToString(",") + "\n" } }
         private fun csv(l: String): List<String> { val out = mutableListOf<String>(); val b = StringBuilder(); var q = false; var i = 0
             while (i < l.length) { val ch = l[i]; when { q && ch == '"' && l.getOrNull(i + 1) == '"' -> { b.append('"'); i++ }; ch == '"' -> q = !q; ch == ',' && !q -> { out += b.toString(); b.clear() }; else -> b.append(ch) }; i++ }
             out += b.toString(); return out }

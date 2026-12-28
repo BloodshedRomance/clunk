@@ -53,6 +53,7 @@ class SimAdapter(
         c == "ATZ" || c == "ATI" -> identity
         c == "ATDPN" -> "A$protocol"
         c == "ATRV" -> if (ignition) "14.1V" else "12.4V"
+        c.startsWith("ATSH") -> { head = c.drop(4); "OK" }
         c.startsWith("AT") -> "OK"
         !ignition -> if (protocol in "6789") "SEARCHING...\rUNABLE TO CONNECT" else "BUS INIT: ...ERROR"
         c.startsWith("01") -> live(c)
@@ -63,10 +64,20 @@ class SimAdapter(
         c == "0A" -> "NO DATA"
         c == "04" -> { cleared = true; frame("7E8", intArrayOf(0x44)) }
         c.startsWith("06") && protocol in "6789" -> monitor(c.substring(2, 4).toInt(16))
-        c == "221234" -> frame("7E8", intArrayOf(0x62, 0x12, 0x34, 0x01, 0x90))
+        (c.startsWith("22") || c.startsWith("21")) && c.length >= 4 -> hidden(c)
         c == "0902" -> vin()
         c.startsWith("02") -> freeze(c.substring(2, 4).toInt(16))
         else -> "?"
+    }
+
+    private var head = "7DF"
+    /** Brand-specific codes this vehicle answers. One of them behaves like oil pressure, one is a long block with text in it. */
+    private fun hidden(c: String): String {
+        val code = if (c.length % 2 == 1) c.dropLast(1) else c; val mode = code.take(2).toInt(16)
+        if (head != "7DF" && head != "7E0" && !(twoModules && head == "7E1")) return "NO DATA"
+        val from = if (head == "7E1") "7E9" else "7E8"; val rpm = value(0x0C)?.let { (it[0] * 256 + it[1]) / 4 } ?: 0
+        val d = if (head == "7E1") (if (code == "221940") intArrayOf(0x02, 0x58) else null) else when (code) { "221234" -> intArrayOf(0x01, 0x90); "22100A" -> intArrayOf(if (rpm == 0) 0 else (25 + rpm / 80).coerceAtMost(255)); "221017" -> intArrayOf(7); "221100" -> IntArray(17) { 'A'.code + it }; else -> null }
+        return if (d != null) frame(from, intArrayOf(mode + 0x40) + code.drop(2).chunked(2).map { it.toInt(16) } + d) else frame(from, intArrayOf(0x7F, mode, if (mode == 0x21) 0x11 else 0x31))
     }
 
     private fun live(c: String): String {
