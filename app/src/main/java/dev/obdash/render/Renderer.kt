@@ -214,11 +214,11 @@ class Renderer(private val dp: Float, /** Off where something else, like a car t
         val hs = (r.height() * .09f).coerceIn(11 * dp, 18 * dp); val wide = GaugeStyle.now == GaugeStyle.MODERN && r.width() >= r.height() * 1.7f
         if (GaugeStyle.now == GaugeStyle.MODERN && !wide) {
             // The name sits right above the arc, and the two together in the middle of the tile.
-            val gap = 6 * dp; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - hs - gap) / k)
+            val head = if (names) hs + 6 * dp else 0f; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - head) / k)
             // A large dial has its scale inside, so nothing hangs below the arc.
-            val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - hs - gap - rad * tall) / 2
-            if (names || warn) fit(c, (if (warn) "⚠ " else "") + if (names) name(w, s) else "", r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
-            modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + hs + gap + rad, rad)); if (warn) border(c, r); return
+            val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - head - rad * tall) / 2
+            if (names) fit(c, (if (warn) "⚠ " else "") + name(w, s), r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
+            modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + head + rad, rad)); if (warn) border(c, r); return
         }
         // A bar has its name right beside the number instead.
         header(c, r, w, s, sh, warn, hs, !wide && names)
@@ -284,7 +284,7 @@ class Renderer(private val dp: Float, /** Off where something else, like a car t
         arc(out, th, 0f, sweep, Colors.GRID); zones(out - th - line, 3 * dp)
         if (big) marks!!.all.forEach { m -> if (m.label == null) ray(ang(m), out - th * 1.25f - rad * .03f, out - th * 1.25f, line * .7f, Colors.STALE); m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
             fit(c, it, x(a, k), y(a, k) + ls * .35f, rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
-        else ends(out - th * 1.35f, hs * 1.05f, (rad * .25f).coerceIn(9 * dp, 20 * dp), true)
+        else ends(out - th * 1.35f, hs * 1.05f, (rad * if (names) .25f else .2f).coerceIn(9 * dp, 20 * dp), true)
         if (sh.value != null) {
             // Trims and other signed values fill from zero, not from the left end.
             val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
