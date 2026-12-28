@@ -16,6 +16,16 @@ import dev.obdash.data.Recorder
 import dev.obdash.data.ScanRow
 import dev.obdash.data.Export
 import dev.obdash.data.Settings
+import dev.obdash.data.DataLog
+import dev.obdash.data.DownloadsSink
+import dev.obdash.data.RunRow
+import dev.obdash.data.Upload
+import dev.obdash.obd.Alarms
+import dev.obdash.obd.DtcKind
+import dev.obdash.obd.PerformanceTimer
+import dev.obdash.obd.Sample
+import dev.obdash.service.Beeper
+import dev.obdash.service.Gps
 import dev.obdash.obd.BlockedException
 import dev.obdash.obd.CodeScan
 import dev.obdash.obd.Engine
@@ -50,6 +60,13 @@ class Core(private val app: Application) {
     val dao = Db.open(app).dao()
     val engine = Engine(scope, clock)
     val recorder = Recorder(dao, clock) { System.currentTimeMillis() }
+    val dataLog = DataLog(dao, DownloadsSink(app)) { recorder.current.value?.let { it.id to clock() - it.startElapsed } }
+    private val gps = Gps(app) { l -> scope.launch { l.forEach { engine.external(it) } } }
+    private val alarms = Alarms()
+    @Volatile private var warnings: List<dev.obdash.data.Widget> = emptyList()
+    val timer = PerformanceTimer()
+    /** True while the timing screen is open; ordinary driving is not timed. */
+    @Volatile var timing = false
     private val _demo = MutableStateFlow(false)
     /** True only after someone chooses demo mode, and only until the app closes. */
     val demo: StateFlow<Boolean> = _demo
@@ -59,12 +76,14 @@ class Core(private val app: Application) {
     private var idleSince = 0L
 
     init {
+        Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
             if (dao.dashboardsNow().isEmpty()) dao.addAll(Presets.ram().mapIndexed { i, (n, w) -> Dashboard.of(n, i, w) })
         }
-        scope.launch { settings.flow.collect { recorder.autoLog = it.autoLog; recorder.keys = it.logged; logTargets() } }
+        scope.launch { settings.flow.collect { recorder.autoLog = it.autoLog; recorder.keys = it.logged; recorder.logEvery = it.dataLog; Sensors.setCustom(it.custom); logTargets() } }
+        scope.launch { dao.dashboards().collect { l -> warnings = l.flatMap { it.parsed() }.filter { it.warnLow != null || it.warnHigh != null }; logTargets() } }
         scope.launch { recorder.current.collect { logTargets() } }
-        scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); recorder.on(ev) } }
+        scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); if (ev is EngineEvent.Up) logTargets(); recorder.on(ev); if (ev is EngineEvent.Reading) react(ev.sample) } }
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) engine.retryNow() }
         }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
@@ -72,8 +91,31 @@ class Core(private val app: Application) {
 
     /** Logged sensors are only asked for while recording; automatic logging needs engine speed to spot a trip. */
     private fun logTargets() {
-        engine.logged = when { recorder.current.value != null -> settings.now.logged + "010C"; settings.now.autoLog -> setOf("010C"); else -> emptySet() }
+        val s = settings.now; val want = mutableSetOf<String>()
+        if (s.autoLog || s.dataLog > 0 || recorder.current.value != null) want += "010C"
+        if (recorder.current.value != null) want += if (s.dataLog > 0) available().map { it.key } else s.logged
+        // Warnings on pages that are not in front still have to be watched if they are meant to be heard.
+        if (s.sound) want += warnings.flatMap { it.sensors }
+        engine.logged = want
     }
+
+    /** Every reading this vehicle offers, or everything the app knows while that is still unknown. */
+    fun available(): List<dev.obdash.obd.Sensor> { val c = catalog(); val i = engine.info.value
+        return c.values.filter { (i == null || it.availableOn(i.supported, c)) && (!it.isGps || settings.now.gps) } }
+
+    private fun react(s: Sample) {
+        if (s.key == "010D" && timing) timer.add(s.elapsed, s.value)?.let { r -> scope.launch { dao.add(RunRow(at = System.currentTimeMillis(), demo = _demo.value, zeroTo60 = r.zeroTo60, eighth = r.eighth, eighthMph = r.eighthMph, quarter = r.quarter, quarterMph = r.quarterMph)) } }
+        val w = warnings.filter { s.key in it.sensors }
+        if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { Beeper.warn() }
+    }
+
+    /** Switches the data log. A trip that only existed for it ends; any other recording carries on without files. */
+    fun setDataLog(minutes: Int) { scope.launch {
+        settings.dataLog(minutes); val id = recorder.setLog(minutes); logTargets()
+        if (minutes == 0 && id != null) { if (recorder.current.value?.auto == true && !settings.now.autoLog) recorder.stop(false) else dataLog.finish(id) }
+    } }
+
+    fun setGps(on: Boolean) { settings.gps(on); gps.set(on && alive); if (alive) ensureRunning() }
 
     fun catalog() = Sensors.catalog(engine.info.value?.fourBanks == true)
 
@@ -91,7 +133,7 @@ class Core(private val app: Application) {
      * killed meanwhile; without the Bluetooth permission Android will not allow it, and the screen says why.
      */
     @Synchronized fun ensureRunning(startService: Boolean = true) {
-        if (!alive) keeper = scope.launch { connect(); while (stillNeeded()) { tick(); delay(1000) }; disconnect() }
+        if (!alive) keeper = scope.launch { connect(); while (stillNeeded()) { tick(); delay(1000) }; gps.set(false); disconnect() }
         if (startService && Bt.hasPermission(app)) ObdService.start(app)
     }
     fun detach(who: String) { users.value -= who; engine.show(who, emptySet()) }
@@ -121,19 +163,33 @@ class Core(private val app: Application) {
     /** True while the background connection still has a reason to exist. Checked once a second by the service. */
     private fun stillNeeded(): Boolean {
         val now = clock()
-        val busy = users.value.isNotEmpty() || recorder.current.value != null || (settings.now.autoLog && engine.link.value is Link.Connected && !_demo.value)
+        val busy = users.value.isNotEmpty() || recorder.current.value != null || ((settings.now.autoLog || settings.now.dataLog > 0) && engine.link.value is Link.Connected && !_demo.value)
         if (busy) { idleSince = now; return true }
         if (idleSince == 0L) idleSince = now
         // With automatic logging on, wait longer: the phone may be pocketed before the engine starts.
-        return now - idleSince < if (settings.now.autoLog && !_demo.value) 10 * 60_000L else 60_000L
+        return now - idleSince < if ((settings.now.autoLog || settings.now.dataLog > 0) && !_demo.value) 10 * 60_000L else 60_000L
     }
 
     suspend fun scan(): Pair<CodeScan, String> {
-        val c = engine.scanCodes(); val i = engine.info.value
-        val text = Export.report(c, _demo.value, i?.let { "${it.id}, ${it.protocolName}" })
+        val c = engine.scanCodes(); val i = engine.info.value; val h = runCatching { engine.health() }
+        val text = Export.report(c, _demo.value, i?.let { "${it.id}, ${it.protocolName}" }, h.getOrNull(), h.exceptionOrNull()?.message)
         dao.add(ScanRow(takenAt = c.takenAt, demo = _demo.value, body = text)); return c to text
     }
 
-    private suspend fun tick() = recorder.tick()
+    /** Saves a scan, erases, then scans again so the result is seen rather than assumed. Returns why not, or null. */
+    suspend fun clearCodes(): String? {
+        val before = scan().first
+        before.unanswered[DtcKind.STORED]?.let { return "Nothing was cleared, because the stored codes could not be read and saved first ($it)" }
+        engine.clearCodes()?.let { return it }
+        scan(); return null
+    }
+
+    private var filing: kotlinx.coroutines.Job? = null
+    private suspend fun tick() {
+        recorder.tick(); gps.set(settings.now.gps)
+        // On its own, so that writing a long file never holds up the readings.
+        if (filing?.isActive != true) filing = scope.launch { if (dataLog.tick(clock()) > 0) upload() }
+    }
+    fun upload() { if (settings.now.uploadUrl.isNotEmpty()) Upload.schedule(app, settings.now.uploadWifi) }
     fun launch(b: suspend () -> Unit) = scope.launch { b() }
 }

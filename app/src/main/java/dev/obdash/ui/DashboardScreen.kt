@@ -95,7 +95,7 @@ fun DashboardScreen(core: Core, go: (String) -> Unit) {
                 TextButton({ d.widgets = d.widgets.filter { it.id != w.id }; d.selected = null }, enabled = !w.locked) { Text("Remove") }
             }
         } else if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(0xFF444444))) }
+            repeat(pages.size) { Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape).background(if (it == pager.currentPage) Ink else Color(Colors.STALE))) }
         }
     }
     val d = draft
@@ -133,7 +133,7 @@ private fun StatusBar(core: Core, name: String, go: (String) -> Unit, addPage: (
         Box {
             TextButton({ menu = true }, Modifier.semantics { contentDescription = "Menu" }) { Text("⋮", color = Ink, fontSize = 20.sp) }
             DropdownMenu(menu, { menu = false }) {
-                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Sensors" to "sensors", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
+                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
                 DropdownMenuItem({ Text("Add dashboard") }, { menu = false; addPage() })
             }
         }

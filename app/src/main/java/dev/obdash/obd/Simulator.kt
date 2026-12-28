@@ -54,9 +54,14 @@ class SimAdapter(
         c.startsWith("AT") -> "OK"
         !ignition -> if (protocol in "6789") "SEARCHING...\rUNABLE TO CONNECT" else "BUS INIT: ...ERROR"
         c.startsWith("01") -> live(c)
+        c == "03" && cleared -> frame("7E8", if (protocol in "6789") intArrayOf(0x43, 0) else intArrayOf(0x43, 0, 0, 0, 0, 0, 0))
         c == "03" -> frame("7E8", if (protocol in "6789") intArrayOf(0x43, 1, 0x04, 0x30) else intArrayOf(0x43, 0x04, 0x30, 0, 0, 0, 0))
+        c == "07" && cleared -> frame("7E8", if (protocol in "6789") intArrayOf(0x47, 0) else intArrayOf(0x47, 0, 0, 0, 0, 0, 0))
         c == "07" -> frame("7E8", if (protocol in "6789") intArrayOf(0x47, 1, 0x03, 0x00) else intArrayOf(0x47, 0x03, 0x00, 0, 0, 0, 0))
         c == "0A" -> "NO DATA"
+        c == "04" -> { cleared = true; frame("7E8", intArrayOf(0x44)) }
+        c.startsWith("06") && protocol in "6789" -> monitor(c.substring(2, 4).toInt(16))
+        c == "221234" -> frame("7E8", intArrayOf(0x62, 0x12, 0x34, 0x01, 0x90))
         c.startsWith("02") -> freeze(c.substring(2, 4).toInt(16))
         else -> "?"
     }
@@ -74,7 +79,18 @@ class SimAdapter(
         return s
     }
 
+    @Volatile var cleared = false
+    @Volatile var engineOff = false
+    private fun monitor(m: Int): String {
+        val mids = listOf(0x20, 0x21, 0x22, 0x40, 0x60, 0x80, 0xA0, 0xA1) + (0xA2..0xA9)
+        fun t(tid: Int, v: Int, max: Int) = intArrayOf(m, tid, 0x24, v shr 8, v and 255, 0, 0, max shr 8, max and 255)
+        val d = when (m) { 0, 0x20, 0x40, 0x60, 0x80, 0xA0 -> intArrayOf(m) + bitmap(m, mids); 0x21 -> t(0x80, 300, 600); 0x22 -> t(0x80, 655, 600)
+            in 0xA2..0xA9 -> t(0x0B, if (m == 0xA5) 6 else 0, 0xFFFF) + t(0x0C, if (m == 0xA5) 14 else 0, 0xFFFF); else -> return "NO DATA" }
+        return frame("7E8", intArrayOf(0x46) + d)
+    }
+
     private fun freeze(p: Int): String {
+        if (cleared && p != 0) return "NO DATA"
         val d = when (p) {
             0x00 -> bitmap(0, listOf(2, 4, 5, 6, 7, 8, 9, 0x0C, 0x0D)); 0x02 -> intArrayOf(0x04, 0x30)
             0x04 -> intArrayOf(0x40); 0x05 -> intArrayOf(133); 0x06 -> intArrayOf(126); 0x07 -> intArrayOf(141); 0x08 -> intArrayOf(131); 0x09 -> intArrayOf(137)
@@ -97,11 +113,11 @@ class SimAdapter(
         fun tr(pct: Double) = b((pct + 100) * 1.28 + 0.5)
         return when (p) {
             0x00, 0x20, 0x40 -> bitmap(p, pids)
-            0x01 -> intArrayOf(0x81, 0x07, 0x65, 0x04); 0x03 -> intArrayOf(2, 2)
+            0x01 -> if (cleared) intArrayOf(0, 0x07, 0x65, 0x65) else intArrayOf(0x81, 0x07, 0x65, 0x04); 0x03 -> intArrayOf(2, 2)
             0x04 -> b((22 + 60 * drive + w(1.7, 2.0)) * 2.55)
             0x05 -> b(40 + 94 - 60 * exp(-t / 90) + w(30.0, 1.0))
             0x06 -> tr(w(2.3, 3.5)); 0x07 -> tr(9 - 6 * drive); 0x08 -> tr(w(2.9, 3.0, 1.0)); 0x09 -> tr(5 - 4 * drive)
-            0x0B -> b(35 + 55 * drive); 0x0C -> u((670 + 2600 * drive + w(0.9, 12.0)) * 4); 0x0D -> b(95 * drive)
+            0x0B -> b(35 + 55 * drive); 0x0C -> if (engineOff) u(0.0) else u((670 + 2600 * drive + w(0.9, 12.0)) * 4); 0x0D -> b(95 * drive)
             0x0E -> b((14 + 18 * drive + 64) * 2); 0x0F -> b(56.0); 0x11 -> b((15 + 45 * drive) * 2.55)
             0x13 -> intArrayOf(0x33)
             0x14 -> intArrayOf(((0.45 + w(1.3, 0.38)) * 200).toInt(), 0x80)

@@ -60,7 +60,7 @@ fun replayCharts(have: Set<String>): List<Widget> {
 }
 
 @Composable
-fun ReplayScreen(core: Core, id: Long, back: () -> Unit) {
+fun ReplayScreen(core: Core, id: Long, graphs: () -> Unit, back: () -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val dens = LocalDensity.current; val r = remember(dens.density) { Renderer(dens.density) }
     var src by remember { mutableStateOf<SavedSource?>(null) }; var charts by remember { mutableStateOf<List<Widget>>(emptyList()) }; var len by remember { mutableLongStateOf(1) }; var session by remember { mutableStateOf<Session?>(null) }; var events by remember { mutableStateOf<List<EventRow>>(emptyList()) }
     LaunchedEffect(id) { withContext(Dispatchers.IO) {
@@ -69,7 +69,7 @@ fun ReplayScreen(core: Core, id: Long, back: () -> Unit) {
         len = maxOf(1000, m.values.maxOfOrNull { it.lastOrNull()?.first ?: 0 } ?: 0); charts = replayCharts(have); events = ev; session = s; src = SavedSource(m, ev.filter { it.kind == "disconnect" }.map { it.t }) } }
     var cursor by remember { mutableLongStateOf(0) }; var span by remember { mutableLongStateOf(60_000) }; var speed by remember { mutableIntStateOf(0) }; var exporting by remember { mutableStateOf(false) }
     LaunchedEffect(speed) { while (speed > 0) { delay(50); cursor = (cursor + 50L * speed).coerceAtMost(len); if (cursor >= len) speed = 0 } }
-    fun export(ext: String) { exporting = true; scope.launch { try { val f = withContext(Dispatchers.IO) { val f = File(exports(c), Export.fileName(session!!, ext)); if (ext == "csv") Export.csv(core.dao, id, f) else Export.json(core.dao, id, f); f }; share(c, listOf(f), if (ext == "csv") "text/csv" else "application/json") } finally { exporting = false } } }
+    fun export(ext: String) { exporting = true; scope.launch { try { val f = withContext(Dispatchers.IO) { val f = File(exports(c), Export.fileName(session!!, ext)); when (ext) { "csv" -> Export.csv(core.dao, id, f); "gpx" -> Export.gpx(core.dao, id, f); else -> Export.json(core.dao, id, f) }; f }; share(c, listOf(f), when (ext) { "csv" -> "text/csv"; "gpx" -> "application/gpx+xml"; else -> "application/json" }) } finally { exporting = false } } }
     Titled(if (session?.demo == true) "Replay · DEMO DATA" else "Replay", back) {
         val s = src
         if (s == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return@Titled }
@@ -78,7 +78,8 @@ fun ReplayScreen(core: Core, id: Long, back: () -> Unit) {
             TextButton({ speed = when (speed) { 1 -> 4; 4 -> 16; else -> 1 } }) { Text("${maxOf(1, speed)}×") }
             TextButton({ span = (span / 2).coerceAtLeast(5_000) }) { Text("Zoom in") }; TextButton({ span = (span * 2).coerceAtMost(maxOf(60_000, len)) }) { Text("Out") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) { TextButton({ export("csv") }, enabled = !exporting) { Text("Share CSV") }; TextButton({ export("json") }, enabled = !exporting) { Text("Share JSON") }
+        Row(verticalAlignment = Alignment.CenterVertically) { TextButton(graphs) { Text("Graphs") }; TextButton({ export("csv") }, enabled = !exporting) { Text("CSV") }; TextButton({ export("json") }, enabled = !exporting) { Text("JSON") }
+            if (charts.any { "gps.lat" in it.sensors }) TextButton({ export("gpx") }, enabled = !exporting) { Text("Track") }
             Text("%d:%02d of %d:%02d".format(cursor / 60000, cursor / 1000 % 60, len / 60000, len / 1000 % 60), color = Ink2, fontSize = 13.sp) }
         Slider(cursor.toFloat(), { cursor = it.toLong(); speed = 0 }, valueRange = 0f..len.toFloat())
         events.lastOrNull { it.t <= cursor && it.kind in setOf("connect", "disconnect") }?.takeIf { it.kind == "disconnect" }?.let { Text("Disconnected here: ${it.detail}", color = Warn, fontSize = 13.sp) }

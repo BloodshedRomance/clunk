@@ -54,7 +54,8 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private var job: Job? = null
     private val lifecycle = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
-    private val scans = Channel<CompletableDeferred<CodeScan>>(Channel.UNLIMITED)
+    private class Task(val run: suspend (Elm327, AdapterInfo) -> Unit, val fail: (Exception) -> Unit)
+    private val tasks = Channel<Task>(Channel.UNLIMITED)
     @Volatile var savedProtocol: Char? = null
 
     suspend fun start(open: () -> Transport) = lifecycle.withLock { job?.cancelAndJoin(); job = scope.launch { run(open) } }
@@ -62,12 +63,19 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     val running get() = job?.isActive == true
     fun retryNow() { kick.trySend(Unit) }
 
-    /** Reads codes over the live link, between readings. Fails rather than reporting "no codes" when not connected. */
-    suspend fun scanCodes(): CodeScan {
+    /** Runs something over the live link, between readings. Fails rather than returning nothing when not connected. */
+    private suspend fun <T> onLink(what: String, block: suspend (Elm327, AdapterInfo) -> T): T {
         if (_link.value !is Link.Connected) throw LinkLost("Not connected to the vehicle")
-        val d = CompletableDeferred<CodeScan>(); scans.send(d)
-        return withTimeoutOrNull(90_000) { d.await() } ?: throw LinkLost("The code scan took too long")
+        val d = CompletableDeferred<T>(); tasks.send(Task({ e, i -> d.complete(block(e, i)) }) { d.completeExceptionally(it) })
+        return withTimeoutOrNull(90_000) { d.await() } ?: throw LinkLost("The $what took too long")
     }
+    suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, System.currentTimeMillis()) }
+    suspend fun health(): Health = onLink("health check") { e, i -> e.health(i) }
+    /** Null when cleared, otherwise why not. */
+    suspend fun clearCodes(): String? = onLink<List<String>>("request") { e, i -> listOfNotNull(e.clearCodes(i)) }.firstOrNull()
+
+    /** Readings that do not come from the adapter, such as GPS. */
+    suspend fun external(s: Sample) = publish(s)
 
     private suspend fun run(open: () -> Transport) {
         var attempt = 0
@@ -103,25 +111,28 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
 
     private suspend fun down(why: String) {
         val now = clock(); live.gap(now); _events.emit(EngineEvent.Down(why, now))
-        while (true) { (scans.tryReceive().getOrNull() ?: break).completeExceptionally(LinkLost("Connection lost during the scan")) }
+        while (true) { (tasks.tryReceive().getOrNull() ?: break).fail(LinkLost("Connection lost")) }
     }
 
     /** Polls until the vehicle goes quiet (returns why). Link failures come out as exceptions. */
     private suspend fun poll(elm: Elm327, info: AdapterInfo): String {
-        val cat = Sensors.catalog(info.fourBanks); val byPid = cat.values.filter { it.pid != null }.groupBy { it.pid!! }
-        val planner = Planner(); var dead = 0
+        var cat = Sensors.catalog(info.fourBanks); val byPid = cat.values.filter { it.pid != null }.groupBy { it.pid!! }
+        val planner = Planner<Int>(); val extra = Planner<String>(); var dead = 0
         fun pids(keys: Collection<String>): Set<Int> = keys.asSequence().mapNotNull { cat[it] }
-            .flatMap { s -> if (s.isDerived) s.inputs.asSequence().mapNotNull { cat[it]?.pid } else sequenceOf(s.pid!!) }
+            .flatMap { s -> if (s.isDerived) s.inputs.asSequence().mapNotNull { cat[it]?.pid } else sequenceOf(s.pid) }.filterNotNull()
             .filter { it in info.supported }.toSet()
         while (true) {
-            scans.tryReceive().getOrNull()?.let { d ->
-                try { d.complete(elm.scanCodes(info, System.currentTimeMillis())) }
-                catch (e: Exception) { d.completeExceptionally(LinkLost("Connection lost during the scan", e)); throw e }
-            }
+            cat = Sensors.catalog(info.fourBanks)
+            tasks.tryReceive().getOrNull()?.let { k -> try { k.run(elm, info) } catch (e: Exception) { k.fail(LinkLost("Connection lost", e)); throw e } }
             val visible = pids(visibleBy.values.flatten())
             // With nothing to read, ask for engine speed once in a while so a dropped link is still noticed.
             val log = pids(logged).ifEmpty { if (visible.isEmpty()) setOf(0x0C) else emptySet() }
             val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, elm.maxBatch(info))
+            val shown = visibleBy.values.flatten().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
+            for (k in extra.next(clock(), shown, kept, { Pace.MEDIUM }, 1)) {
+                val s = cat.getValue(k); extra.asked(listOf(k), clock()); val d = elm.readCustom(s.custom!!, info); extra.result(k, d != null)
+                d?.let(s.decode)?.let { publish(Sample(s.key, it, s.unit, clock())) }
+            }
             if (ask.isEmpty()) { delay(20); continue }
             planner.asked(ask, clock())
             val (got, reply) = elm.read(ask, info)

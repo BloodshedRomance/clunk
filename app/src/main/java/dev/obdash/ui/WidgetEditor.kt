@@ -63,7 +63,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
                 if (kind == Kind.CHART) Text("Up to three sensors with the same unit share a chart", color = Ink2, fontSize = 12.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Sensors this vehicle reports come first; the rest stay available for other vehicles.
-                    fun ok(x: Sensor) = supported == null || (if (x.isDerived) x.inputs.all { cat[it]?.pid in supported } else x.pid in supported)
+                    fun ok(x: Sensor) = (supported == null || x.availableOn(supported, cat)) && (!x.isGps || core.settings.now.gps)
                     cat.values.sortedBy { !ok(it) }.forEach { x -> FilterChip(x.key in sensors, { pick(x.key) }, { Text(x.short, color = if (ok(x)) Ink else Ink2) }) }
                 }
             }

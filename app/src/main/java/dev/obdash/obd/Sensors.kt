@@ -18,9 +18,17 @@ data class Sensor(
     val decimals: Int = 0,
     val pace: Pace = Pace.MEDIUM,
     val inputs: List<String> = emptyList(),
+    val custom: CustomSensor? = null,
     val decode: (IntArray) -> Double? = { null },
 ) {
-    val isDerived get() = pid == null
+    val isDerived get() = inputs.isNotEmpty()
+    val isGps get() = key.startsWith("gps.")
+    /** Whether this vehicle can supply it. Values the app works out exist only when everything they need is really measured. */
+    fun availableOn(supported: Set<Int>, cat: Map<String, Sensor>): Boolean = when {
+        isDerived -> inputs.all { cat[it]?.pid in supported }
+        pid != null -> pid in supported
+        else -> true
+    }
     val isNarrowbandO2 get() = pid in 0x14..0x1B && key.endsWith(".v")
 }
 
@@ -47,7 +55,7 @@ object Sensors {
     private fun s(
         pid: Int, name: String, short: String, unit: String, min: Double, max: Double, dec: Int = 0,
         pace: Pace = Pace.MEDIUM, sub: String = "", d: (IntArray) -> Double?,
-    ) = Sensor(hex(pid) + sub, pid, name, short, unit, min, max, dec, pace, emptyList(), d)
+    ) = Sensor(hex(pid) + sub, pid, name, short, unit, min, max, dec, pace, emptyList(), null, d)
 
     private fun fixed(): List<Sensor> = listOf(
         s(0x04, "Engine load", "Load", "%", 0.0, 100.0, 0, Pace.FAST, d = ::pct),
@@ -84,6 +92,19 @@ object Sensors {
         s(0x52, "Ethanol in fuel", "Ethanol", "%", 0.0, 100.0, 0, Pace.SLOW, d = ::pct),
         s(0x5C, "Engine oil temperature", "Oil", "°C", -40.0, 150.0, 0, Pace.SLOW) { it[0] - 40.0 },
         s(0x5E, "Fuel rate", "Fuel rate", "L/h", 0.0, 60.0, 1) { u16(it) / 20.0 },
+        s(0x61, "Driver demanded torque", "Torque req", "%", -10.0, 100.0) { it[0] - 125.0 },
+        s(0x62, "Actual engine torque", "Torque %", "%", -10.0, 100.0, 0, Pace.FAST) { it[0] - 125.0 },
+        s(0x63, "Engine reference torque", "Torque ref", "Nm", 0.0, 1000.0, 0, Pace.SLOW) { u16(it).toDouble() },
+        // These three appear only on vehicles that report fuel flow or torque themselves. Nothing here is estimated.
+        Sensor("calc.mpg", null, "Fuel economy now", "MPG", "mpg", 0.0, 50.0, 1, inputs = listOf("010D", "015E")),
+        Sensor("calc.torque", null, "Engine torque", "Torque", "lb·ft", 0.0, 500.0, 0, inputs = listOf("0162", "0163")),
+        Sensor("calc.hp", null, "Engine horsepower", "HP", "hp", 0.0, 400.0, 0, inputs = listOf("0162", "0163", "010C")),
+        Sensor("gps.speed", null, "GPS speed", "GPS speed", "km/h", 0.0, 200.0, 0),
+        Sensor("gps.alt", null, "GPS altitude", "Altitude", "m", 0.0, 3000.0, 0),
+        Sensor("gps.heading", null, "GPS heading", "Heading", "°", 0.0, 360.0, 0),
+        Sensor("gps.accuracy", null, "GPS accuracy", "GPS acc", "m", 0.0, 50.0, 0),
+        Sensor("gps.lat", null, "GPS latitude", "Latitude", "deg", -90.0, 90.0, 6),
+        Sensor("gps.lon", null, "GPS longitude", "Longitude", "deg", -180.0, 180.0, 6),
         Sensor("calc.trim1", null, "Combined fuel trim, bank 1", "Trim B1", "%", -35.0, 35.0, 1, inputs = listOf("0106", "0107")),
         Sensor("calc.trim2", null, "Combined fuel trim, bank 2", "Trim B2", "%", -35.0, 35.0, 1, inputs = listOf("0108", "0109")),
     )
@@ -111,12 +132,23 @@ object Sensors {
     private val twoBank = (fixed() + o2(false)).associateBy { it.key }
     private val fourBank = (fixed() + o2(true)).associateBy { it.key }
 
-    fun catalog(fourBanks: Boolean = false): Map<String, Sensor> = if (fourBanks) fourBank else twoBank
+    @Volatile private var custom: Map<String, Sensor> = emptyMap()
+    @Volatile private var both = twoBank to fourBank
+    fun setCustom(l: List<CustomSensor>) { custom = l.filter { it.problem() == null }.associate { it.key to it.sensor() }; both = (twoBank + custom) to (fourBank + custom) }
+
+    fun catalog(fourBanks: Boolean = false): Map<String, Sensor> = if (fourBanks) both.second else both.first
 
     fun derive(key: String, get: (String) -> Double?): Double? = when (key) {
         "calc.trim1", "calc.trim2" -> {
             val inputs = twoBank.getValue(key).inputs.map(get)
             if (inputs.any { it == null }) null else inputs.sumOf { it!! }
+        }
+        "calc.mpg" -> { // At a standstill distance per fuel means nothing, so there is no value rather than a zero.
+            val kmh = get("010D"); val lph = get("015E"); if (kmh == null || lph == null || lph < 0.05 || kmh < 5) null else kmh * 0.621371 / (lph * 0.264172)
+        }
+        "calc.torque", "calc.hp" -> {
+            val pct = get("0162"); val ref = get("0163"); val rpm = if (key == "calc.hp") get("010C") else 0.0
+            if (pct == null || ref == null || rpm == null) null else (pct / 100 * ref * 0.737562).let { if (key == "calc.hp") it * rpm / 5252 else it }
         }
         else -> null
     }

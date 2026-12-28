@@ -20,6 +20,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +36,7 @@ import dev.obdash.obd.Link
 import dev.obdash.render.Colors
 import dev.obdash.render.Renderer
 
-val Ink = Color(Colors.INK); val Ink2 = Color(Colors.INK2); val Page = Color(Colors.PAGE); val Tile = Color(Colors.TILE); val Warn = Color(Colors.WARN); val Accent = Color(Colors.BANK1)
+val Ink get() = Color(Colors.INK); val Ink2 get() = Color(Colors.INK2); val Page get() = Color(Colors.PAGE); val Tile get() = Color(Colors.TILE); val Warn get() = Color(Colors.WARN); val Accent get() = Color(Colors.BANK1)
 
 /** One line that says what the connection is doing and what to do about it. */
 fun linkText(l: Link, now: Long): String = when (l) {
@@ -50,40 +52,48 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Colors.PAGE), SystemBarStyle.dark(Colors.PAGE)); super.onCreate(b)
         setContent {
-            MaterialTheme(darkColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2,
+            val prefs by core.settings.flow.collectAsStateWithLifecycle(); val look = Colors.Look.entries.firstOrNull { it.name == prefs.look } ?: Colors.Look.DARK
+            Colors.look = look
+            LaunchedEffect(look) { val s = if (look.dark) SystemBarStyle.dark(Colors.PAGE) else SystemBarStyle.light(Colors.PAGE, Colors.PAGE); enableEdgeToEdge(s, s) }
+            MaterialTheme(if (!look.dark) lightColorScheme(primary = Accent, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2, secondaryContainer = Color(0xFFCFE2F8), onSecondaryContainer = Ink) else darkColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2,
                 surfaceContainer = Color(0xFF222222), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainerHigh = Color(0xFF2A2A2A), surfaceContainerHighest = Color(0xFF333333), secondaryContainer = Color(0xFF24405F), onSecondaryContainer = Ink)) {
-                Root()
+                // Kept outside, so changing the look redraws the screen you are on instead of leaving it.
+                val at = rememberSaveable { mutableStateOf("dash") }
+                key(look) { Root(at) }
             }
         }
     }
     override fun onStart() { super.onStart(); core.attach("phone") }
     override fun onStop() { core.detach("phone"); super.onStop() }
 
-    @Composable private fun Root() {
+    @Composable private fun Root(place: androidx.compose.runtime.MutableState<String>) {
         val prefs by core.settings.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle()
-        var at by rememberSaveable { mutableStateOf("dash") }
+        var at by place
         val screen = if (at == "dash" && prefs.adapter == null && !demo) "setup" else at
         LaunchedEffect(prefs.keepScreenOn, screen) {
             if (prefs.keepScreenOn && screen == "dash") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        BackHandler(at != "dash") { at = if (at.startsWith("replay:")) "history" else "dash" }
+        BackHandler(at != "dash") { at = if (at.startsWith("report:")) "replay:" + at.substringAfter(":") else if (at.startsWith("replay:")) "history" else if (at == "custom") "sensors" else "dash" }
         val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         LaunchedEffect(land, screen) { WindowCompat.getInsetsController(window, window.decorView).run {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (land && screen == "dash") hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars()) } }
         Column(Modifier.fillMaxSize().background(Page).windowInsetsPadding(WindowInsets.safeDrawing)) {
             // Above every screen, so simulated numbers can never pass for the truck's.
-            if (demo) Row(Modifier.fillMaxWidth().background(Warn).clickable { core.setDemo(false) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (demo) Row(Modifier.fillMaxWidth().background(Color(0xFFFBB315)).clickable { core.setDemo(false) }.padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Text("DEMO DATA, not your vehicle", color = Color.Black, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text("Exit demo", color = Color.Black, fontSize = 13.sp)
             }
             when {
                 screen == "dash" -> DashboardScreen(core) { at = it }
                 screen == "setup" -> SetupScreen(core, prefs.adapter != null || at == "setup") { at = "dash" }
-                screen == "sensors" -> SensorsScreen(core) { at = "dash" }
+                screen == "sensors" -> SensorsScreen(core, { at = "custom" }) { at = "dash" }
+                screen == "custom" -> CustomScreen(core) { at = "sensors" }
+                screen == "timing" -> PerformanceScreen(core) { at = "dash" }
                 screen == "codes" -> CodesScreen(core) { at = "dash" }
                 screen == "history" -> HistoryScreen(core, { at = "dash" }) { at = "replay:$it" }
                 screen == "settings" -> SettingsScreen(core, { at = "dash" }) { at = it }
-                screen.startsWith("replay:") -> ReplayScreen(core, screen.substringAfter(":").toLong()) { at = "history" }
+                screen.startsWith("replay:") -> ReplayScreen(core, screen.substringAfter(":").toLong(), { at = "report:" + screen.substringAfter(":") }) { at = "history" }
+                screen.startsWith("report:") -> ReportScreen(core, screen.substringAfter(":").toLong()) { at = "replay:" + screen.substringAfter(":") }
             }
         }
     }

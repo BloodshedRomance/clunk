@@ -1,0 +1,2 @@
+<!-- A log server at home usually has no certificate, so plain http is allowed. The only address used is the one entered in settings. -->
+<network-security-config><base-config cleartextTrafficPermitted="true" /></network-security-config>

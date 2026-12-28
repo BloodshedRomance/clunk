@@ -20,12 +20,12 @@ class LinkLost(message: String, cause: Throwable? = null) : IOException(message,
 class NotAnElm(message: String) : IOException(message)
 
 /**
- * The only commands this app can send. Everything here reads; clearing codes (04), actuator tests (08)
- * and anything that writes to a module are absent, and [Elm327.command] refuses them.
+ * The commands ordinary code can send. Everything here reads; actuator tests (08) and anything that writes to a
+ * module are absent, and [Elm327.command] refuses them. Clearing codes (04) has its own guarded method.
  */
 object ReadOnly {
-    private val at = Regex("AT(Z|E0|L0|S0|H1|AT1|CAF1|I|DPN|RV|SPA?[0-9A-C])")
-    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A")
+    private val at = Regex("AT(Z|E0|L0|S0|H1|AT1|CAF1|I|DPN|RV|SPA?[0-9A-C]|SH7(DF|E[0-7]))")
+    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}")
     fun allows(cmd: String) = at.matches(cmd) || obd.matches(cmd)
 }
 
@@ -58,6 +58,10 @@ class Elm327(private val t: Transport) {
 
     suspend fun command(cmd: String, timeoutMs: Long = 4000): String {
         require(ReadOnly.allows(cmd)) { "Blocked: $cmd is not a read command" }
+        return send(cmd, timeoutMs)
+    }
+
+    private suspend fun send(cmd: String, timeoutMs: Long): String {
         while (true) { val r = t.incoming.tryReceive(); if (r.isClosed) throw LinkLost("Link closed", r.exceptionOrNull()); if (r.isFailure) break }
         buf.clear()
         t.send(cmd + "\r")
@@ -178,5 +182,44 @@ class Elm327(private val t: Transport) {
         val out = mutableListOf<Pair<Sensor, Double>>()
         for ((pid, ss) in cat.groupBy { it.pid!! }) { val d = freeze(pid, ecu, info) ?: continue; ss.forEach { s -> s.decode(d)?.let { out += s to it } } }
         return out
+    }
+
+    /** One vehicle-specific value, or null. Leaves the adapter addressing everyone again, whatever happens. */
+    suspend fun readCustom(c: CustomSensor, info: AdapterInfo): IntArray? {
+        val aim = c.module.isNotEmpty()
+        if (aim && info.protocol !in "68") return null
+        if (aim) command("ATSH${c.module}")
+        try {
+            val r = Parser.parse(command(c.request), info.protocol, c.request) as? Reply.Data ?: return null
+            return r.messages.firstNotNullOfOrNull { c.payload(it.bytes) }
+        } finally { if (aim) command("ATSH7DF") }
+    }
+
+    suspend fun health(info: AdapterInfo): Health {
+        val ready = (Parser.parse(command("0101"), info.protocol, "0101") as? Reply.Data)?.messages
+            ?.sortedBy { it.ecu }?.firstNotNullOfOrNull { Parser.pids(it)[1]?.let(HealthParser::readiness) }
+        if (!info.isCan) return Health(ready, emptyList(), "Only newer (CAN) vehicles report misfire counts", emptyMap())
+        val mids = mutableSetOf<Int>(); var base = 0
+        while (base <= 0xA0) { val cmd = "06%02X".format(base)
+            val b = (Parser.parse(command(cmd), info.protocol, cmd) as? Reply.Data)?.messages?.sortedBy { it.ecu }?.firstOrNull { it.bytes.size >= 6 && it.bytes[1] == base }?.bytes ?: break
+            mids += Parser.supported(base, b.copyOfRange(2, 6)); base += 0x20; if (base !in mids) break }
+        suspend fun test(mid: Int): List<TestResult> { val cmd = "06%02X".format(mid)
+            return (Parser.parse(command(cmd), info.protocol, cmd) as? Reply.Data)?.messages.orEmpty().flatMap { HealthParser.tests(it.bytes) }.filter { it.mid == mid } }
+        val miss = HealthParser.misfires(mids.filter { it in 0xA2..0xAD }.flatMap { test(it) })
+        val cat = listOf(0x21, 0x22).filter { it in mids }.associate { (it - 0x20) to test(it) }.filterValues { it.isNotEmpty() }
+        return Health(ready, miss, if (miss.isEmpty()) "This vehicle does not report misfire counts" else null, cat)
+    }
+
+    /**
+     * Erases stored codes, freeze frames and readiness. The one command here that changes anything, so it checks for
+     * itself that the engine is off, and an unknown engine speed counts as running.
+     */
+    suspend fun clearCodes(info: AdapterInfo): String? {
+        val rpm = read(listOf(0x0C), info).first[0x0C] ?: return "Could not confirm that the engine is off"
+        if (rpm[0] * 256 + rpm[1] != 0) return "Turn the engine off and the ignition on, then try again"
+        return when (val r = Parser.parse(send("04", 10_000), info.protocol, "04")) {
+            is Reply.Data -> null; is Reply.Rejected -> "The vehicle refused"; Reply.NoData -> "The vehicle did not answer, so the codes may still be there"
+            is Reply.BusError -> "The vehicle is not responding"; is Reply.Garbled -> "The answer was unreadable. Read the codes again to see what happened"
+        }
     }
 }

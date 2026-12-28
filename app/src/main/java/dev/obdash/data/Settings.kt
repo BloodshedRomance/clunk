@@ -10,6 +10,9 @@ data class SavedAdapter(val address: String, val name: String, val radio: Radio,
 
 data class Prefs(
     val adapter: SavedAdapter?, val protocol: Char?, val lastDashboard: Long, val autoLog: Boolean, val keepScreenOn: Boolean, val logged: Set<String>,
+    /** Minutes per data log file; 0 is off. */
+    val dataLog: Int = 0, val sound: Boolean = true, val gps: Boolean = false, val look: String = "DARK", val custom: List<dev.obdash.obd.CustomSensor> = emptyList(),
+    val uploadUrl: String = "", val uploadWifi: Boolean = true, val uploadNote: String = "",
 )
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
@@ -22,6 +25,9 @@ class Settings(c: Context) {
         p.getString("addr", null)?.let { a -> SavedAdapter(a, p.getString("name", null) ?: a, runCatching { Radio.valueOf(p.getString("radio", "")!!) }.getOrDefault(Radio.CLASSIC), p.getInt("addrType", dev.obdash.bt.Bt.UNKNOWN)) },
         p.getString("protocol", null)?.firstOrNull(), p.getLong("dash", 0), p.getBoolean("auto", false), p.getBoolean("screen", true),
         p.getStringSet("logged", null)?.toSet() ?: Presets.defaultLogged,
+        p.getInt("dataLog", 0), p.getBoolean("sound", true), p.getBoolean("gps", false), p.getString("look", null) ?: "DARK",
+        runCatching { json.decodeFromString<List<dev.obdash.obd.CustomSensor>>(p.getString("custom", null) ?: "[]") }.getOrDefault(emptyList()),
+        p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
     fun adapter(a: SavedAdapter) = put { putString("addr", a.address); putString("name", a.name); putString("radio", a.radio.name); putInt("addrType", a.addressType); remove("protocol") }
@@ -30,5 +36,12 @@ class Settings(c: Context) {
     fun dashboard(id: Long) { if (now.lastDashboard != id) put { putLong("dash", id) } }
     fun autoLog(b: Boolean) = put { putBoolean("auto", b) }
     fun keepScreenOn(b: Boolean) = put { putBoolean("screen", b) }
+    fun dataLog(n: Int) = put { putInt("dataLog", n) }
+    fun sound(b: Boolean) = put { putBoolean("sound", b) }
+    fun gps(b: Boolean) = put { putBoolean("gps", b) }
+    fun look(s: String) = put { putString("look", s) }
+    fun custom(l: List<dev.obdash.obd.CustomSensor>) = put { putString("custom", json.encodeToString(l)) }
+    fun upload(url: String, wifi: Boolean) = put { putString("uploadUrl", url); putBoolean("uploadWifi", wifi); if (url != now.uploadUrl) remove("uploadNote") }
+    fun uploadNote(s: String) = put { putString("uploadNote", s) }
     fun logged(s: Set<String>) = put { putStringSet("logged", s) }
 }

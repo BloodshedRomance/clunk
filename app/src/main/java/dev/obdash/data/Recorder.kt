@@ -19,6 +19,8 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     private val samples = ArrayList<SampleRow>(); private val events = ArrayList<EventRow>()
 
     @Volatile var autoLog = false
+    /** Minutes per log file, 0 when off. While on, trips start by themselves and every reading is kept. */
+    @Volatile var logEvery = 0
     @Volatile var demo = false
     @Volatile var keys: Set<String> = Presets.defaultLogged
     private var runningSince: Long? = null
@@ -31,7 +33,7 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     suspend fun start(auto: Boolean = false): Long = lock.withLock { begin(auto) }
     private suspend fun begin(auto: Boolean): Long {
         _now.value?.let { return it.id }
-        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo, adapter = adapter?.id ?: "", protocol = adapter?.protocolName ?: ""))
+        val w = wall(); val e = elapsed(); val id = dao.add(Session(startedAt = w, auto = auto, demo = demo, adapter = adapter?.id ?: "", protocol = adapter?.protocolName ?: "", logEvery = logEvery))
         lastData = e; stoppedSince = null; if (!auto) holdOff = false
         _now.value = Recording(id, auto, e, w); mark(e, "start", if (auto) "engine running" else "manual"); flushLocked(); return id
     }
@@ -41,6 +43,12 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
         val r = _now.value ?: return
         mark(elapsed(), "stop", why); flushLocked(); dao.end(r.id, r.startWall + (elapsed() - r.startElapsed)); _now.value = null
         if (byUser) holdOff = true; runningSince = null
+    }
+
+    /** Changes the data log for this and later recordings. Returns the recording it applies to, if one is running. */
+    suspend fun setLog(minutes: Int): Long? = lock.withLock {
+        logEvery = minutes; if (minutes > 0) holdOff = false; flushLocked()
+        _now.value?.id?.also { if (minutes > 0) dao.logEvery(it, minutes) }
     }
 
     private fun mark(e: Long, kind: String, detail: String) { _now.value?.let { events += EventRow(sessionId = it.id, t = maxOf(0, e - it.startElapsed), kind = kind, detail = detail) } }
@@ -53,7 +61,7 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
                 val s = ev.sample
                 if (s.key == "010C") engine(s.value, s.elapsed)
                 val r = _now.value
-                if (r != null && s.key in keys && s.elapsed >= r.startElapsed) { lastData = s.elapsed; samples += SampleRow(sessionId = r.id, t = s.elapsed - r.startElapsed, sensor = s.key, value = s.value, unit = s.unit) }
+                if (r != null && (logEvery > 0 || s.key in keys || s.key.startsWith("gps.")) && s.elapsed >= r.startElapsed) { lastData = s.elapsed; samples += SampleRow(sessionId = r.id, t = s.elapsed - r.startElapsed, sensor = s.key, value = s.value, unit = s.unit) }
             }
         }
     }
@@ -61,7 +69,7 @@ class Recorder(private val dao: ObdDao, private val elapsed: () -> Long, private
     private suspend fun engine(rpm: Double, at: Long) {
         if (rpm > 300) {
             stoppedSince = null; val since = runningSince ?: at.also { runningSince = it }
-            if (autoLog && !holdOff && _now.value == null && at - since >= 3000) begin(true)
+            if ((autoLog || logEvery > 0) && !holdOff && _now.value == null && at - since >= 3000) begin(true)
         } else {
             runningSince = null; val since = stoppedSince ?: at.also { stoppedSince = it }
             if (at - since > 10_000) holdOff = false // next start counts as a new trip

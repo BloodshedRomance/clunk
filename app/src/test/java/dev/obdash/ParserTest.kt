@@ -70,7 +70,7 @@ class ParserTest {
     }
     @Test fun onlyReadsAreAllowed() {
         for (ok in listOf("ATZ", "ATSP0", "ATSPA6", "010C", "010C1", "010C04050607", "020C00", "03", "07", "0A")) assertTrue(ok, ReadOnly.allows(ok))
-        for (bad in listOf("04", "0401", "08", "080100", "10 03", "1003", "2E", "3101", "ATPP", "ATSH7E0", "ATMA", "01", "010C\r04", "2F", "14FFFFFF", "0304", "")) assertFalse(bad, ReadOnly.allows(bad))
+        for (bad in listOf("04", "ATSH7E8", "2701", "3101", "0401", "08", "080100", "10 03", "1003", "2E", "3101", "ATPP", "ATMA", "01", "010C\r04", "2F", "14FFFFFF", "0304", "")) assertFalse(bad, ReadOnly.allows(bad))
     }
     @Test fun unitsRoundTrip() {
         assertEquals(212.0, Units.convert(100.0, "°C", "°F"), 1e-9); assertEquals(100.0, Units.back(212.0, "°C", "°F"), 1e-9); assertEquals("0.0", Units.format(-0.01, 1))

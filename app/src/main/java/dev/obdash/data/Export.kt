@@ -1,6 +1,7 @@
 package dev.obdash.data
 
 import dev.obdash.obd.CodeScan
+import dev.obdash.obd.Health
 import dev.obdash.obd.Sensors
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -20,16 +21,29 @@ object Export {
 
     private suspend fun rows(dao: ObdDao, id: Long, each: (SampleRow) -> Unit) { var o = 0; while (true) { val p = dao.page(id, PAGE, o); p.forEach(each); if (p.size < PAGE) return; o += PAGE } }
 
-    suspend fun csv(dao: ObdDao, id: Long, out: File) {
-        val s = dao.session(id)!!; val ev = ArrayDeque(dao.events(id))
-        out.bufferedWriter().use { w ->
-            w.write("time_utc,elapsed_s,type,pid,name,value,unit,note\n")
-            fun line(t: Long, type: String, pid: String, name: String, v: String, u: String, note: String) =
-                w.write(listOf(Instant.ofEpochMilli(s.startedAt + t).toString(), "%.3f".format(java.util.Locale.US, t / 1000.0), type, pid, name, v, u, note).joinToString(",") { csv(it) } + "\n")
-            fun drain(t: Long) { while (ev.isNotEmpty() && ev.first().t <= t) ev.removeFirst().let { line(it.t, it.kind, "", "", "", "", (if (s.demo) "DEMO DATA. " else "") + it.detail) } }
-            rows(dao, id) { r -> drain(r.t); line(r.t, "sample", r.sensor, names(r.sensor), r.value.toString(), r.unit, "") }
-            drain(Long.MAX_VALUE)
-        }
+    suspend fun csv(dao: ObdDao, id: Long, out: File) { val s = dao.session(id)!!; out.bufferedWriter().use { csvPart(dao, s, 0, Long.MAX_VALUE, it) } }
+
+    /** The rows from [from] up to but not including [to]. Every part has the header, and times always count from the start of the recording. */
+    suspend fun csvPart(dao: ObdDao, s: Session, from: Long, to: Long, w: java.io.Writer) {
+        val ev = ArrayDeque(dao.events(s.id).filter { it.t in from until to })
+        w.write("time_utc,elapsed_s,type,pid,name,value,unit,note\n")
+        fun line(t: Long, type: String, pid: String, name: String, v: String, u: String, note: String) =
+            w.write(listOf(Instant.ofEpochMilli(s.startedAt + t).toString(), "%.3f".format(java.util.Locale.US, t / 1000.0), type, pid, name, v, u, note).joinToString(",") { csv(it) } + "\n")
+        fun drain(t: Long) { while (ev.isNotEmpty() && ev.first().t <= t) ev.removeFirst().let { line(it.t, it.kind, "", "", "", "", (if (s.demo) "DEMO DATA. " else "") + it.detail) } }
+        if (from > 0) line(from, "continues", "", "", "", "", (if (s.demo) "DEMO DATA. " else "") + "same recording as the previous part")
+        var o = 0
+        while (true) { val p = dao.part(s.id, from, to, PAGE, o); p.forEach { r -> drain(r.t); line(r.t, "sample", r.sensor, names(r.sensor), r.value.toString(), r.unit, "") }; if (p.size < PAGE) break; o += PAGE }
+        drain(Long.MAX_VALUE)
+    }
+
+    /** The GPS track for mapping programs. Gaps longer than ten seconds start a new line instead of joining across. */
+    suspend fun gpx(dao: ObdDao, id: Long, out: File) {
+        val s = dao.session(id)!!; val lon = dao.series(id, "gps.lon").associate { it.t to it.value }; val alt = dao.series(id, "gps.alt").associate { it.t to it.value }
+        out.bufferedWriter().use { w -> w.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"CLUNK\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>${fileName(s, "gpx")}</name><trkseg>\n")
+            var last: Long? = null
+            for (p in dao.series(id, "gps.lat")) { val x = lon[p.t] ?: continue; if (last != null && p.t - last > 10_000) w.write("</trkseg><trkseg>\n"); last = p.t
+                w.write("<trkpt lat=\"${p.value}\" lon=\"$x\">${alt[p.t]?.let { "<ele>$it</ele>" } ?: ""}<time>${Instant.ofEpochMilli(s.startedAt + p.t)}</time></trkpt>\n") }
+            w.write("</trkseg></trk></gpx>\n") }
     }
 
     suspend fun json(dao: ObdDao, id: Long, out: File) {
@@ -46,7 +60,7 @@ object Export {
     }
 
     /** Plain-text code report, for saving and sharing. Says "not answered" where that is the truth. */
-    fun report(c: CodeScan, demo: Boolean, rec: String?): String = buildString {
+    fun report(c: CodeScan, demo: Boolean, rec: String?, h: Health? = null, healthProblem: String? = null): String = buildString {
         if (demo) appendLine("DEMO DATA, not from a vehicle")
         appendLine("Code scan " + DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(c.takenAt)))
         rec?.let { appendLine(it) }
@@ -55,6 +69,14 @@ object Export {
             val l = c.codes.filter { it.kind == k }
             c.unanswered[k]?.let { appendLine("  Unknown: $it") } ?: if (l.isEmpty()) appendLine("  None") else l.forEach { appendLine("  ${it.code}  ${it.text} (module ${it.ecu})") }
         }
+        appendLine(); appendLine("Emissions readiness")
+        val r = h?.readiness
+        if (r == null) appendLine("  Unknown: ${healthProblem ?: "no answer"}") else { appendLine("  Check engine light: ${if (r.milOn) "on" else "off"}"); r.monitors.forEach { appendLine("  ${it.name}: ${if (it.ready) "ready" else "not finished"}") } }
+        appendLine(); appendLine("Misfires counted by the vehicle")
+        if (h == null || h.misfires.isEmpty()) appendLine("  Unknown: ${h?.misfireNote ?: healthProblem ?: "no answer"}")
+        else h.misfires.forEach { appendLine("  Cylinder ${it.cylinder}: ${it.thisCycle ?: "unknown"} this drive, ${it.tenCycleAverage ?: "unknown"} average of last 10 drives") }
+        if (h != null && h.catalyst.isNotEmpty()) { appendLine(); appendLine("Catalyst self-test")
+            for ((bank, l) in h.catalyst) l.forEach { appendLine("  Bank $bank: ${if (it.passed) "passed" else "FAILED"}, raw ${it.value} (allowed ${it.min} to ${it.max})") } }
         appendLine(); appendLine("Freeze frame")
         if (c.freezeFrames.isEmpty()) appendLine("  " + (c.freezeProblem?.let { "Unknown: $it" } ?: "None stored"))
         for (f in c.freezeFrames) { appendLine("  Saved with ${f.code} (module ${f.ecu})"); f.values.forEach { (s, v) -> appendLine("    ${s.name}: ${dev.obdash.obd.Units.format(v, s.decimals)} ${s.unit}") } }

@@ -35,7 +35,10 @@ class ObdService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         try {
-            ServiceCompat.startForeground(this, 1, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            // GPS with the screen off needs its own declaration, which Android only accepts while the app is open.
+            if (core.settings.now.gps && Gps.allowed(this)) try { ServiceCompat.startForeground(this, 1, note(), base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) } catch (e: SecurityException) { ServiceCompat.startForeground(this, 1, note(), base) }
+            else ServiceCompat.startForeground(this, 1, note(), base)
         } catch (e: Exception) { // Permission missing, or Android refused a background restart.
             Log.w("ObdDash", "Cannot run in the foreground", e); stopSelf(); return START_NOT_STICKY
         }

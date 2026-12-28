@@ -1,6 +1,7 @@
 package dev.obdash.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -13,6 +14,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "dashboards")
@@ -25,6 +28,9 @@ data class Dashboard(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name
 data class Session(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val startedAt: Long, val endedAt: Long? = null,
     val auto: Boolean = false, val demo: Boolean = false, val adapter: String = "", val protocol: String = "",
+    /** Minutes per log file, 0 for none; how far files have been written, how many, and whether that is finished. */
+    @ColumnInfo(defaultValue = "0") val logEvery: Int = 0, @ColumnInfo(defaultValue = "0") val filedTo: Long = 0,
+    @ColumnInfo(defaultValue = "0") val parts: Int = 0, @ColumnInfo(defaultValue = "0") val filed: Boolean = false,
 )
 
 /** [t] is milliseconds since the session started, from a clock that never jumps. */
@@ -38,6 +44,13 @@ data class EventRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val sessi
 
 @Entity(tableName = "scans")
 data class ScanRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val takenAt: Long, val demo: Boolean, val body: String)
+
+@Entity(tableName = "logfiles")
+data class LogFile(@PrimaryKey(autoGenerate = true) val id: Long = 0, val sessionId: Long, val name: String, val uri: String, val bytes: Long, val createdAt: Long, val uploaded: Boolean = false)
+
+/** A timed acceleration run. Seconds and mph; null where the run did not get that far. */
+@Entity(tableName = "runs")
+data class RunRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val at: Long, val demo: Boolean, val zeroTo60: Double?, val eighth: Double?, val eighthMph: Double?, val quarter: Double?, val quarterMph: Double?)
 
 data class SessionInfo(val id: Long, val startedAt: Long, val endedAt: Long?, val auto: Boolean, val demo: Boolean, val samples: Int, val lastT: Long?, val drops: Int)
 data class SensorCount(val sensor: String, val n: Int, val unit: String)
@@ -69,12 +82,34 @@ interface ObdDao {
     @Query("SELECT * FROM events WHERE sessionId = :s ORDER BY t, id") suspend fun events(s: Long): List<EventRow>
     @Query("SELECT MAX(t) FROM samples WHERE sessionId = :s") suspend fun lastT(s: Long): Long?
 
+    @Query("SELECT * FROM sessions WHERE logEvery > 0 AND filed = 0 ORDER BY id") suspend fun unfiled(): List<Session>
+    @Query("UPDATE sessions SET filedTo = :to, parts = :parts, filed = :done WHERE id = :id") suspend fun filed(id: Long, to: Long, parts: Int, done: Boolean)
+    @Query("UPDATE sessions SET logEvery = :n, filed = 0 WHERE id = :id") suspend fun logEvery(id: Long, n: Int)
+    @Query("SELECT MAX(t) FROM events WHERE sessionId = :s") suspend fun lastEvent(s: Long): Long?
+    @Query("SELECT (SELECT COUNT(*) FROM samples WHERE sessionId = :s AND t >= :from AND t < :to) + (SELECT COUNT(*) FROM events WHERE sessionId = :s AND t >= :from AND t < :to)") suspend fun countIn(s: Long, from: Long, to: Long): Int
+    @Query("SELECT * FROM samples WHERE sessionId = :s AND t >= :from AND t < :to ORDER BY t, id LIMIT :n OFFSET :o") suspend fun part(s: Long, from: Long, to: Long, n: Int, o: Int): List<SampleRow>
+    @Insert suspend fun add(f: LogFile): Long
+    @Query("SELECT * FROM logfiles WHERE uploaded = 0 ORDER BY id") suspend fun notUploaded(): List<LogFile>
+    @Query("UPDATE logfiles SET uploaded = 1 WHERE id = :id") suspend fun uploaded(id: Long)
+    @Query("SELECT * FROM logfiles ORDER BY id DESC LIMIT 200") fun logFiles(): Flow<List<LogFile>>
+    @Insert suspend fun add(r: RunRow): Long
+    @Query("SELECT * FROM runs ORDER BY at DESC") fun runs(): Flow<List<RunRow>>
+    @Query("DELETE FROM runs WHERE id = :id") suspend fun deleteRun(id: Long)
+
     @Insert suspend fun add(s: ScanRow): Long
     @Query("SELECT * FROM scans ORDER BY takenAt DESC LIMIT 50") fun scans(): Flow<List<ScanRow>>
 }
 
-@Database(entities = [Dashboard::class, Session::class, SampleRow::class, EventRow::class, ScanRow::class], version = 1)
+@Database(entities = [Dashboard::class, Session::class, SampleRow::class, EventRow::class, ScanRow::class, LogFile::class, RunRow::class], version = 2)
 abstract class Db : RoomDatabase() {
     abstract fun dao(): ObdDao
-    companion object { fun open(c: Context) = Room.databaseBuilder(c, Db::class.java, "obd.db").build() }
+    companion object {
+        /** 0.1 to 0.2: log files and timed runs. Only adds, so saved dashboards and recordings are untouched. */
+        val V2 = object : Migration(1, 2) { override fun migrate(db: SupportSQLiteDatabase) {
+            for (c in listOf("logEvery", "filedTo", "parts", "filed")) db.execSQL("ALTER TABLE sessions ADD COLUMN $c INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("CREATE TABLE IF NOT EXISTS logfiles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, name TEXT NOT NULL, uri TEXT NOT NULL, bytes INTEGER NOT NULL, createdAt INTEGER NOT NULL, uploaded INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, at INTEGER NOT NULL, demo INTEGER NOT NULL, zeroTo60 REAL, eighth REAL, eighthMph REAL, quarter REAL, quarterMph REAL)")
+        } }
+        fun open(c: Context, name: String = "obd.db") = Room.databaseBuilder(c, Db::class.java, name).addMigrations(V2).build()
+    }
 }

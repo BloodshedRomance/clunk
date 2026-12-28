@@ -15,12 +15,20 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object Colors {
-    const val PAGE = 0xFF101010.toInt(); const val TILE = 0xFF191919.toInt(); const val GRID = 0xFF2E2E2E.toInt()
-    const val INK = 0xFFEFEFEF.toInt(); const val INK2 = 0xFF9C9C9C.toInt()
-    const val BANK1 = 0xFF338CED.toInt(); const val BANK2 = 0xFFE76624.toInt(); const val THIRD = 0xFF00A888.toInt()
-    const val WARN = 0xFFFBB315.toInt()
+    enum class Look(val label: String, val dark: Boolean, internal val c: List<Long>) {
+        DARK("Dark", true, listOf(0xFF101010, 0xFF191919, 0xFF2E2E2E, 0xFFEFEFEF, 0xFF9C9C9C, 0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
+        BLACK("Black", true, listOf(0xFF000000, 0xFF0A0A0A, 0xFF2A2A2A, 0xFFF6F6F6, 0xFFA6A6A6, 0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFFBB315, 0xFF5A5A5A)),
+        LIGHT("Light", false, listOf(0xFFF0F0F0, 0xFFFFFFFF, 0xFFDADADA, 0xFF141414, 0xFF565656, 0xFF2A78D6, 0xFFD9531E, 0xFF00826B, 0xFF9A5B00, 0xFFA8A8A8)),
+    }
+    @Volatile var look = Look.DARK
+    private val instead = ThreadLocal<Look?>()
+    /** Draws in another look on this thread only, so making a PDF never recolors the screen. */
+    fun <T> using(l: Look, f: () -> T): T { val old = instead.get(); instead.set(l); try { return f() } finally { instead.set(old) } }
+    private fun at(i: Int) = (instead.get() ?: look).c[i].toInt()
+    val PAGE get() = at(0); val TILE get() = at(1); val GRID get() = at(2); val INK get() = at(3); val INK2 get() = at(4)
+    val BANK1 get() = at(5); val BANK2 get() = at(6); val THIRD get() = at(7); val WARN get() = at(8); val STALE get() = at(9)
     /** Choices offered in the editor. */
-    val choices = listOf(BANK1, BANK2, THIRD, 0xFFE24D8B.toInt(), 0xFF9887EF.toInt(), INK)
+    val choices get() = listOf(BANK1, BANK2, THIRD, 0xFFE24D8B.toInt(), 0xFF9887EF.toInt(), INK)
 
     /** Bank 1 is always blue and bank 2 always orange, on every chart. */
     fun forSensors(s: List<Sensor>, custom: Int?): List<Int> {
@@ -51,6 +59,8 @@ class LiveSource(private val s: LiveStore) : Source {
 class Frame(
     val source: Source, val now: Long, val catalog: Map<String, Sensor>, val connected: Boolean,
     val supported: Set<Int>? = null, val cursor: Long? = null, val spanMs: Long? = null,
+    /** Replaces the current value next to each name, for reports that cover a whole recording. */
+    val summary: ((Sensor) -> String)? = null,
 )
 
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
@@ -78,8 +88,7 @@ class Renderer(private val dp: Float) {
 
     private fun shown(s: Sensor, f: Frame): Shown {
         val r = f.source.at(s.key, f.cursor ?: f.now)
-        val pids = if (s.isDerived) s.inputs.mapNotNull { f.catalog[it]?.pid } else listOf(s.pid!!)
-        if (r == null) return Shown(null, true, if (f.cursor != null) "No data here" else if (f.supported != null && pids.any { it !in f.supported }) "Not supported" else "No data yet")
+        if (r == null) return Shown(null, true, if (f.cursor != null) "No data here" else if (f.supported != null && !s.availableOn(f.supported, f.catalog)) "Not supported" else "No data yet")
         if (f.cursor != null) return Shown(r.second, false, null)
         val age = f.now - r.first
         return if (!f.connected || age > staleAfter(s)) Shown(r.second, true, age(age)) else Shown(r.second, false, null)
@@ -151,7 +160,7 @@ class Renderer(private val dp: Float) {
             fit(c, "—", cx, cy, rad, rad * .5f, Colors.INK2, Paint.Align.CENTER)
             fit(c, sh.note!!, cx, cy + rad * .3f, rad * 1.3f, hs, Colors.INK2, Paint.Align.CENTER); return
         }
-        p.strokeWidth = th; p.color = if (sh.stale) 0xFF5A5A5A.toInt() else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0]
+        p.strokeWidth = th; p.color = if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0]
         // Trims and other signed values fill from zero, not from the left end.
         val zero = if (lo < 0 && hi > 0 && s.unit == "%") ang(0.0) else 0f; val a = ang(sh.value)
         c.drawArc(o, start + minOf(a, zero), maxOf(Math.abs(a - zero), .8f), false, p)
@@ -172,7 +181,7 @@ class Renderer(private val dp: Float) {
         w.title?.takeIf { it.isNotBlank() }?.let { x += fit(c, it, x, ty, r.width() * .3f, fs, Colors.INK2, Paint.Align.LEFT) + 10 * dp }
         val each = (r.right - pad - x) / ss.size
         ss.forEachIndexed { i, s ->
-            val sh = shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); warned = warned || warn
+            val sh = f.summary?.let { Shown(null, false, it(s)) } ?: shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); warned = warned || warn
             p.style = Paint.Style.FILL; p.color = colors[i]; c.drawCircle(x + 4 * dp, ty - fs * .35f, 4 * dp, p)
             val v = if (sh.value == null) sh.note!! else num(w, s, sh.value) + " " + u
             val lw = fit(c, s.short, x + 12 * dp, ty, each * .5f, fs, Colors.INK2, Paint.Align.LEFT)

@@ -9,12 +9,16 @@ object Units {
     private val all = listOf(
         Conv("°C", "°F", { it * 9 / 5 + 32 }, { (it - 32) * 5 / 9 }),
         Conv("km/h", "mph", { it * 0.621371 }, { it / 0.621371 }),
+        Conv("m", "ft", { it * 3.28084 }, { it / 3.28084 }),
+        Conv("Nm", "lb·ft", { it * 0.737562 }, { it / 0.737562 }),
+        Conv("lb·ft", "Nm", { it / 0.737562 }, { it * 0.737562 }),
         Conv("km", "mi", { it * 0.621371 }, { it / 0.621371 }),
         Conv("kPa", "psi", { it * 0.1450377 }, { it / 0.1450377 }),
         Conv("kPa", "inHg", { it * 0.2952998 }, { it / 0.2952998 }),
         Conv("V", "mV", { it * 1000 }, { it / 1000 }),
         Conv("g/s", "lb/min", { it * 0.1322774 }, { it / 0.1322774 }),
         Conv("L/h", "gal/h", { it * 0.264172 }, { it / 0.264172 }),
+        Conv("mpg", "L/100km", { if (it > 0) 235.2146 / it else Double.NaN }, { if (it > 0) 235.2146 / it else Double.NaN }),
     )
 
     fun options(unit: String): List<String> = listOf(unit) + all.filter { it.from == unit }.map { it.to }

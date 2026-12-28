@@ -49,8 +49,8 @@ fun Titled(title: String, back: (() -> Unit)?, content: @Composable ColumnScope.
     content()
 }
 
-@Composable private fun Card(m: Modifier = Modifier, c: @Composable ColumnScope.() -> Unit) = Column(m.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(Tile).padding(12.dp), content = c)
-private fun date(t: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(t))
+@Composable internal fun Card(m: Modifier = Modifier, c: @Composable ColumnScope.() -> Unit) = Column(m.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(Tile).padding(12.dp), content = c)
+internal fun date(t: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(t))
 
 fun share(c: Context, files: List<File>, mime: String) {
     val uris = ArrayList(files.map { FileProvider.getUriForFile(c, "dev.obdash.files", it) })
@@ -113,16 +113,17 @@ fun SetupScreen(core: Core, canLeave: Boolean, done: () -> Unit) {
 }
 
 @Composable
-fun SensorsScreen(core: Core, back: () -> Unit) {
-    val info by core.engine.info.collectAsStateWithLifecycle(); val prefs by core.settings.flow.collectAsStateWithLifecycle(); val now by ticker(core, 500); val cat = core.catalog(); val i = info
-    val all = cat.values.filter { s -> i == null || (if (s.isDerived) s.inputs.all { cat[it]?.pid in i.supported } else s.pid in i.supported) }
+fun SensorsScreen(core: Core, custom: () -> Unit, back: () -> Unit) {
+    val info by core.engine.info.collectAsStateWithLifecycle(); val prefs by core.settings.flow.collectAsStateWithLifecycle(); val now by ticker(core, 500); val i = info
+    val all = remember(i, prefs) { core.available() }
     // Reading everything at once shows what each sensor returns; it slows each one down, so only while this screen is open.
     LaunchedEffect(all.size) { core.engine.show("phone", all.map { it.key }.toSet()) }
     Titled("Sensors", back) {
-        Text(if (i == null) "Not connected yet, so this lists every sensor the app knows." else "${all.size} readings available from this vehicle. Checked ones are saved in recordings.", color = Ink2)
+        Text(if (i == null) "Not connected yet, so this lists every sensor the app knows." else "${all.size} readings available from this vehicle. Checked ones are saved in recordings." + (if (prefs.dataLog > 0) " The data log is on, so all of them are." else ""), color = Ink2)
+        TextButton(custom) { Text("Custom sensors") }
         LazyColumn { items(all, { it.key }) { s ->
-            val v = now.let { core.engine.live.series(s.key) }; val last = v?.lastValue(); val on = s.key in prefs.logged
-            Row(Modifier.fillMaxWidth().clickable { core.settings.logged(if (on) prefs.logged - s.key else prefs.logged + s.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val v = now.let { core.engine.live.series(s.key) }; val last = v?.lastValue(); val always = s.isGps || prefs.dataLog > 0; val on = always || s.key in prefs.logged
+            Row(Modifier.fillMaxWidth().clickable(enabled = !always) { core.settings.logged(if (on) prefs.logged - s.key else prefs.logged + s.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(on, null, Modifier.padding(8.dp)); Column(Modifier.weight(1f)) { Text(s.name, color = Ink); Text(s.key, color = Ink2, fontSize = 11.sp) }
                 Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(last?.let { "${Units.format(it.second, s.decimals)} ${s.unit}" } ?: "—", color = if (last != null && now - last.first < 7000) Ink else Ink2); Text("%.1f per s".format(v?.rate(now) ?: 0.0), color = Ink2, fontSize = 11.sp) }
             }
@@ -135,11 +136,17 @@ fun CodesScreen(core: Core, back: () -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val link by core.engine.link.collectAsStateWithLifecycle(); val scans by core.dao.scans().collectAsStateWithLifecycle(emptyList())
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }; var openId by remember { mutableStateOf<Long?>(null) }
     Titled("Trouble codes", back) {
-        Text("Reads stored, pending and permanent codes and freeze frames. This app cannot clear codes.", color = Ink2)
-        Button({ busy = true; error = null; scope.launch { runCatching { core.scan() }.onFailure { error = it.message }.onSuccess { openId = null }; busy = false } }, Modifier.padding(vertical = 8.dp), enabled = !busy && link is Link.Connected) { Text(if (busy) "Reading codes" else "Read codes") }
+        var sure by remember { mutableStateOf(false) }
+        if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; busy = true; error = null; scope.launch { runCatching { core.clearCodes() }.onSuccess { error = it }.onFailure { error = "Not confirmed: ${it.message}. Read the codes again to see what is there." }; openId = null; busy = false } }) { Text("Clear codes", color = Color(0xFFEB6263)) } },
+            dismissButton = { TextButton({ sure = false }) { Text("Keep them") } }, title = { Text("Clear all codes?") },
+            text = { Text("This also erases the freeze frames and resets the emissions self-tests, which then take days of driving to finish. If you are still chasing a fault, keep them: they are the evidence.\n\nThe engine must be off with the ignition on. A scan is saved here first.") })
+        Text("Reads stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts.", color = Ink2)
+        Button({ busy = true; error = null; scope.launch { runCatching { core.scan() }.onFailure { error = "Scan failed: ${it.message}. This does not mean there are no codes." }.onSuccess { openId = null }; busy = false } }, Modifier.padding(vertical = 8.dp), enabled = !busy && link is Link.Connected) { Text(if (busy) "Working" else "Read codes") }
+        TextButton({ sure = true }, enabled = !busy && link is Link.Connected) { Text("Clear codes") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()); if (link !is Link.Connected) Text("Connect to the vehicle to read codes. Saved scans are below.", color = Warn)
-        error?.let { Text("Scan failed: $it. This does not mean there are no codes.", color = Warn) }
-        LazyColumn { items(scans, { it.id }) { s ->
+        error?.let { Text(it, color = Warn) }
+        val at = androidx.compose.foundation.lazy.rememberLazyListState(); LaunchedEffect(scans.firstOrNull()?.id) { at.scrollToItem(0) }
+        LazyColumn(state = at) { items(scans, { it.id }) { s ->
             val open = openId?.let { it == s.id } ?: (s == scans.first())
             Card(Modifier.clickable { openId = if (open) -1 else s.id }) {
                 Row { Text(date(s.takenAt) + if (s.demo) " · DEMO" else "", color = Ink, modifier = Modifier.weight(1f)); if (open) TextButton({ val f = File(exports(c), (if (s.demo) "DEMO-" else "") + "codes-${s.id}.txt"); f.writeText(s.body); share(c, listOf(f), "text/plain") }) { Text("Share") } }
@@ -169,9 +176,13 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
     @Composable fun toggle(t: String, d: String, on: Boolean, set: (Boolean) -> Unit) = Card(Modifier.clickable { set(!on) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t, color = Ink); Text(d, color = Ink2, fontSize = 13.sp) }; Switch(on, null) } }
     Titled("Settings", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
+        DataLogCard(core)
         toggle("Record trips automatically", "Starts when the engine runs and stops a minute after it is off. The app has to be opened once per drive, on the phone or on Android Auto.", p.autoLog, core.settings::autoLog)
         toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
+        toggle("Sound for warnings", "Two beeps when a reading passes a warning you set, on any dashboard", p.sound, core.settings::sound)
+        GpsCard(core); UploadCard(core)
+        Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
-        Text("Reads from the vehicle only. Never clears codes, never goes online.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     } }
 }
