@@ -2,7 +2,7 @@
 
 Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
 
-![Dashboard, fuel trim maps, trouble codes and settings, shown with demo data](docs/screenshots.png)
+![Dashboard, graphs, trouble codes and units, shown with demo data](docs/screenshots.png)
 
 An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters. Free, no ads, no accounts, works offline.
 
@@ -20,6 +20,8 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
 - Custom sensors, warning sounds with their own volume (built-in or from the phone), GPS track, 0-60 and quarter mile timing.
 - An Android Auto screen, with the limits described below.
+
+![Graphs with the phone sideways, and fuel trim maps by engine speed and load, shown with demo data](docs/graphs.png)
 
 ## Install
 Needs Android 12 or newer and an ELM327 adapter (classic Bluetooth or LE). Download the APK from [Releases](https://github.com/BloodshedRomance/clunk/releases), pair the adapter in Bluetooth settings, then pick it in the app. The APK is a debug build.
