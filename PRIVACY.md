@@ -12,7 +12,7 @@ CLUNK is a free, open source vehicle dashboard by BloodshedRomance. It has no ac
 ## When data leaves your device
 Only when you choose it:
 - **Log upload:** if you enter a server address, log files are sent to that address. They include location if GPS is on. A plain `http` address is not encrypted.
-- **VIN lookup:** if you tap the lookup button, the VIN is sent over an encrypted connection to the US National Highway Traffic Safety Administration (vpic.nhtsa.dot.gov), which handles it under its own policy. If "Also check for safety recalls" is ticked, the same button, and Refresh under recalls, sends the make, model and year, but not the VIN, to NHTSA (api.nhtsa.gov). Untick it and no recall check is made. "Check my VIN" copies the VIN and opens NHTSA's site in your browser.
+- **VIN lookup:** if you tap the lookup button, the VIN is sent over an encrypted connection to the US National Highway Traffic Safety Administration (vpic.nhtsa.dot.gov), which handles it under its own policy. If "Also check for safety recalls" is ticked, the same button, and Refresh under recalls, sends the make, model and year, but not the VIN, to NHTSA (api.nhtsa.gov). Untick it and no recall check is made. "Check my VIN" opens NHTSA's site in your browser with the VIN in the address. That site uses Google analytics and advertising services, which can see the address.
 - **Sharing:** when you share a file, it goes to the app you pick.
 
 If Android backup is on, Google may back up the app's settings to your Google account, and only when that backup is encrypted. Recordings and the VIN are left out of it. Moving to a new device directly can copy everything.

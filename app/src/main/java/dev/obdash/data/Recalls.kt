@@ -22,7 +22,7 @@ data class Recall(
 
 /**
  * Safety recalls NHTSA lists for a model and year. Whether one covers a particular vehicle, or was already repaired there,
- * only NHTSA's own VIN page can say, so these are always shown as recalls to check.
+ * only NHTSA's own VIN page can say, so these are always shown as recalls of the model.
  */
 object Recalls {
     /** Null if NHTSA has no list under any of the model's names, which is not the same as having no recalls. */
@@ -53,5 +53,6 @@ object Recalls {
             return code to if (code != 200) "" else c.inputStream.bufferedReader().use { r -> val b = CharArray(8192); val o = StringBuilder(); while (true) { val n = r.read(b); if (n < 0) break; o.append(b, 0, n); if (o.length > 2_000_000) throw IOException("The answer was too long") }; o.toString() }
         } finally { c.disconnect() }
     }
-    const val PAGE = "https://www.nhtsa.gov/recalls"
+    /** NHTSA's answer for one vehicle. Only a person's browser may ask for it: the page keeps apps out with a reCAPTCHA. */
+    fun page(vin: String) = "https://www.nhtsa.gov/recalls" + if (vin.isEmpty()) "" else "?vymm=" + URLEncoder.encode(vin, "UTF-8")
 }

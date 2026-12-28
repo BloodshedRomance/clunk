@@ -45,7 +45,7 @@ fun VehiclesScreen(core: Core, back: () -> Unit) {
                 Text(v.name.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
                 Text(listOfNotNull(if (on && list.size > 1) "In use now" else if (!on) "Tap to use" else null, v.details).joinToString(" · ").ifEmpty { "No details yet" }, color = Ink2, fontSize = 13.sp)
                 val n = v.openRecalls.size; if (n > 0) Row(Modifier.clickable(enabled = on) { scope.launch { scroll.animateScrollTo(recallsAt) } }.padding(vertical = 8.dp)) {
-                    Text("⚠ $n recall${if (n == 1) "" else "s"} to check", color = Warn, modifier = Modifier.weight(1f)); if (on) Text("Show", color = Accent) }
+                    Text("⚠ " + issued(n), color = Warn, modifier = Modifier.weight(1f)); if (on) Text("Check", color = Accent) }
                 Row { TextButton({ renaming = v }) { Text("Rename") }
                     if (list.size > 1) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
             } }
@@ -59,21 +59,25 @@ fun VehiclesScreen(core: Core, back: () -> Unit) {
     if (adding) NameDialog("Add a vehicle", "", "Name", { adding = false }) { core.launch { core.addVehicle(it) } }
 }
 
-/** Recalls stay here until each one is dealt with. */
+private fun issued(n: Int) = "$n recall${if (n == 1) " was" else "s were"} issued for this model"
+
+/** Recalls stay here until the VIN is checked or each one is dealt with. */
 @Composable
 private fun RecallCard(core: Core, v: Vehicle, on: Boolean) {
     val m = v.model ?: return; val c = LocalContext.current; val scope = rememberCoroutineScope(); var busy by remember { mutableStateOf(false) }; var note by remember { mutableStateOf<String?>(null) }; var open by remember { mutableStateOf<String?>(null) }; var all by remember { mutableStateOf(false) }
-    val left = v.openRecalls; val done = v.recalls.orEmpty().size - left.size
-    Card { Text(if (v.checked == 0L) "Recalls not checked yet" else if (v.recalls == null) "No recall list found" else if (left.isEmpty()) "No recalls left to check" else "${left.size} recall${if (left.size == 1) "" else "s"} to check", color = if (left.isEmpty()) Ink else Warn)
+    val left = v.openRecalls; val done = v.recalls.orEmpty().size - left.size; var list by remember { mutableStateOf(false) }
+    Card { Text(if (v.checked == 0L) "Recalls not checked yet" else if (v.recalls == null) "No recall list found" else if (left.isNotEmpty()) issued(left.size) else if (v.clear > 0) "No open recalls" else if (done > 0) "No recalls left to check" else "No recalls listed for this model", color = if (left.isEmpty()) Ink else Warn)
         Text(if (v.checked == 0L) "Refresh asks NHTSA what it lists for the ${m.year} ${m.make} ${m.names[0]}. It can take up to a minute." else if (v.recalls == null) "NHTSA has no list under this model name. That does not mean there are none, so check your VIN on its site."
-            else "Listed for the ${m.year} ${m.make} ${m.names[0]}. They may not cover yours, or may already be repaired. Only NHTSA's VIN page can tell.", color = Ink2, fontSize = 13.sp)
-        if (left.any { it.doNotDrive }) Text("NHTSA says not to drive affected vehicles until they are repaired. Check your VIN first.", color = Color(0xFFEB6263), modifier = Modifier.padding(top = 6.dp))
-        Row { TextButton({ (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("VIN", v.vin))
-                try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Recalls.PAGE))) } catch (e: android.content.ActivityNotFoundException) { note = "Open ${Recalls.PAGE} in a browser." } }) { Text("Check my VIN") }
+            else if (left.isNotEmpty()) "That is every ${m.year} ${m.make} ${m.names[0]}, not only yours. Yours may not be affected or may already be repaired."
+            else if (v.clear > 0) "You checked your VIN on ${java.text.DateFormat.getDateInstance().format(java.util.Date(v.clear))}. Refresh looks for new ones." else "Your VIN is the surest way to check.", color = Ink2, fontSize = 13.sp)
+        if (left.any { it.doNotDrive }) Text("NHTSA says not to drive some of them until repaired, so check yours.", color = Color(0xFFEB6263), modifier = Modifier.padding(top = 6.dp))
+        FlowRow { OutlinedButton({ try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Recalls.page(v.vin)))) } catch (e: android.content.ActivityNotFoundException) { note = "Open nhtsa.gov/recalls in a browser." } }) { Text("Check my VIN") }
+            if (left.isNotEmpty()) TextButton({ core.vehicles.update(v.id) { it.cleared(System.currentTimeMillis()) }; list = false }) { Text("It says 0") }
             if (on) TextButton({ busy = true; note = null; scope.launch { try { core.checkRecalls(v.id, m) } catch (e: java.io.IOException) { note = "Recalls could not be checked: ${e.message ?: "no answer"}" } finally { busy = false } } }, enabled = !busy) { Text("Refresh") } }
-        Text("Check my VIN copies it and opens NHTSA's site, where you can paste it. Repairs are free.", color = Ink2, fontSize = 13.sp)
+        Text("Opens NHTSA's site in your browser with your VIN. The app may not read the answer there" + (if (left.isNotEmpty()) ", so tap \"It says 0\" if none are open" else "") + ". The site uses Google analytics and ads, which can see the VIN.", color = Ink2, fontSize = 13.sp)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); note?.let { Text(it, color = Warn, fontSize = 13.sp) }
-        for (r in if (all) v.recalls.orEmpty() else left) { val settled = r.campaign in v.settled
+        if (left.isNotEmpty()) TextButton({ list = !list }) { Text(if (list) "Hide the list" else "Show the list") }
+        for (r in if (all) v.recalls.orEmpty() else if (list) left else emptyList()) { val settled = r.campaign in v.settled
             HorizontalDivider(Modifier.padding(vertical = 6.dp)); Column(Modifier.fillMaxWidth().clickable { open = if (open == r.campaign) null else r.campaign }) {
                 if (r.doNotDrive || r.parkOutside) Text(listOfNotNull(if (r.doNotDrive) "Do not drive until repaired" else null, if (r.parkOutside) "Park outside until repaired" else null).joinToString(". "), color = if (settled) Ink2 else Color(0xFFEB6263), fontSize = 13.sp)
                 Text(r.part.lowercase().replace(":", ", ").replaceFirstChar { it.uppercase() }, color = if (settled) Ink2 else Ink); Text(listOf(r.campaign, r.date).filter { it.isNotEmpty() }.joinToString(" · "), color = Ink2, fontSize = 12.sp)
@@ -110,7 +114,7 @@ private fun VinCard(core: Core, v: Vehicle, showRecalls: () -> Unit) {
         found?.let { n -> Text(n, color = Ink, modifier = Modifier.padding(top = 8.dp))
             // The list is below the edge of the screen, so say here that there is one.
             val left = v.openRecalls.size
-            if (left > 0) Text("$left recall${if (left == 1) "" else "s"} found. Scroll down for details.", color = Color(0xFFEB6263), modifier = Modifier.fillMaxWidth().clickable { showRecalls() }.padding(vertical = 6.dp))
+            if (left > 0) Text(issued(left) + ". Scroll down to check yours.", color = Color(0xFFEB6263), modifier = Modifier.fillMaxWidth().clickable { showRecalls() }.padding(vertical = 6.dp))
             else if (v.checked > 0 && !checking) Text(if (v.recalls == null) "NHTSA has no recall list under this model name." else if (v.recalls.isEmpty()) "No recalls listed for this model." else "No recalls left to check.", color = Ink2, fontSize = 13.sp)
             if (n != v.name) TextButton({ core.vehicles.update(v.id) { it.copy(name = n.take(40)) } }) { Text("Use as the name") }
             Presets.suggest(n)?.let { s -> TextButton({ core.launch { core.addDashboard(s) }; found = null; note = "Added the ${s.label} dashboard." }) { Text("Add the ${s.label} dashboard") } } }

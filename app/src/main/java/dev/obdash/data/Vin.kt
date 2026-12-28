@@ -51,9 +51,12 @@ object Vin {
 }
 
 @Serializable data class Vehicle(val vin: String = "", val name: String = "", val details: String? = null, val id: Long = 1,
-    val model: Model? = null, /** Null until looked up. */ val recalls: List<Recall>? = null, /** When, in ms. */ val checked: Long = 0, /** Campaigns the person marked as done or not theirs. */ val settled: Set<String> = emptySet()) {
+    val model: Model? = null, /** Null until looked up. */ val recalls: List<Recall>? = null, /** When, in ms. */ val checked: Long = 0, /** Campaigns the person marked as done or not theirs. */ val settled: Set<String> = emptySet(),
+    /** When the person saw no open recalls for this VIN on NHTSA's page, in ms. */ val clear: Long = 0) {
     /** The same entry for another VIN: what was looked up for the old one no longer counts. */
-    fun withVin(new: String) = if (new == vin) this else copy(vin = new, details = null, model = null, recalls = null, checked = 0, settled = emptySet())
+    fun withVin(new: String) = if (new == vin) this else copy(vin = new, details = null, model = null, recalls = null, checked = 0, settled = emptySet(), clear = 0)
+    /** NHTSA's page shows none open. Recalls listed later still turn up. */
+    fun cleared(now: Long) = copy(settled = settled + recalls.orEmpty().map { it.campaign }, clear = now)
     val openRecalls get() = recalls.orEmpty().filter { it.campaign !in settled }
 }
 

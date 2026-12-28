@@ -166,6 +166,8 @@ class ExtrasTest {
         assertTrue(asked[0], asked[0].endsWith("make=DODGE&model=Ram%201500&modelYear=2007"))
         assertNull("an unknown name is not a clean bill", Recalls.find(car.model!!) { 400 to "" }); assertEquals(emptyList<Recall>(), Recalls.find(car.model!!) { 200 to body() }); assertTrue(runCatching { Recalls.find(car.model!!) { 503 to "" } }.exceptionOrNull() is java.io.IOException)
         val old = car.copy(id = 2, name = "Van", recalls = l, checked = 5, settled = setOf("x")); assertEquals(old, old.withVin("x")); assertEquals("another VIN keeps only the entry itself", Vehicle("y", "Van", id = 2), old.withVin("y"))
+        val none = car.copy(recalls = l).cleared(9); assertEquals(0, none.openRecalls.size); assertEquals("one listed later still turns up", 1, none.copy(recalls = l + l[0].copy(campaign = "27V001000")).openRecalls.size)
+        assertEquals("https://www.nhtsa.gov/recalls?vymm=1M8GDM9AXKP042788", Recalls.page("1M8GDM9AXKP042788")); assertEquals("https://www.nhtsa.gov/recalls", Recalls.page(""))
         val s = VehicleStore(ctx, "recalls"); s.update(1) { car.copy(recalls = l, settled = setOf("16V352000")) }; assertEquals(2, VehicleStore(ctx, "recalls").get(1)!!.openRecalls.size)
     }
     @Test fun uploadCountsOnlyARealSuccess() {
