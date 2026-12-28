@@ -2,10 +2,26 @@
 
 Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
 
-The package id stays `dev.obdash`, so updates install over older builds and keep their data.
+![Dashboard, fuel trim maps, trouble codes and settings, shown with demo data](docs/screenshots.png)
 
-Android dashboard, logger and code reader for ELM327 Bluetooth adapters. First target: 2007 Ram 1500 4.7L Flex Fuel, Pixel on Android 17.
-Works offline, no ads or accounts. Only reads from the vehicle, except when you clear codes yourself.
+An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters. Free, no ads, no accounts, works offline.
+
+**Status: early.** Tested on an emulated Android 17 phone against a simulated adapter. It has not been confirmed on a real vehicle yet. Built with [Claude Code](https://claude.com/claude-code) for a 2007 Ram 1500 4.7L; the preset dashboards assume a two-bank engine with four O2 sensors.
+
+## What it does
+- Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock.
+- Reconnects on its own after setup. Old readings are shown with their age, never as current.
+- Data log: every available sensor, saved as CSV every 1, 5 or 10 minutes.
+- Graphs: summary, fuel trim maps by rpm and load, any sensor against another, PDF.
+- Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
+- Custom sensors, warning beeps, GPS track, 0-60 and quarter mile timing.
+- An Android Auto screen, with the limits described below.
+
+## Install
+Needs Android 12 or newer and an ELM327 adapter (classic Bluetooth or LE). Download the APK from [Releases](https://github.com/BloodshedRomance/clunk/releases), pair the adapter in Bluetooth settings, then pick it in the app. The APK is a debug build.
+
+## Safety
+Set it up while parked, and do not operate it while driving. Readings can be wrong or late, so do not rely on them for safety. The app only reads from the vehicle, except when you clear codes yourself. No warranty; see the license.
 
 ## Build
     export JAVA_HOME=~/Android/jdk-21
@@ -43,3 +59,8 @@ Any recording has a Graphs button: summary, fuel trim maps by rpm and load, char
 Google only runs Car App Library apps on a real car screen when they come from Google Play; an internal test track counts. "Unknown sources" does not cover this kind of app.
 The app uses the navigation category because that is the one that allows custom drawing, so it is meant for private testing, not a public listing.
 Before uploading a release build, replace the sample host list in `DashCarService` as Google's docs describe, and sign it with a release key.
+
+The package id is `dev.obdash`, from before the app had a name.
+
+## License
+[GPL-3.0](LICENSE). Not affiliated with any vehicle or adapter maker.
