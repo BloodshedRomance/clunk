@@ -92,7 +92,11 @@ class DataTest {
             val shown = ws.filter { it.kind != Kind.CHART }.flatMap { it.sensors }; assertEquals("$p", shown.size, shown.toSet().size) }
         fun on(p: Presets.Page, s: Set<Int>) = Presets.page(p, s, cat).flatMap { it.sensors }.toSet()
         assertTrue("calc.mpg" in on(Presets.Page.DRIVE, diesel)); assertTrue("0146" in on(Presets.Page.DRIVE, ram)); assertTrue("015C" in on(Presets.Page.TEMPS, diesel)); assertTrue("calc.hp" in on(Presets.Page.PERFORMANCE, torque))
-        assertTrue(on(Presets.Page.DATA, ram).size >= 25); assertFalse("0108" in on(Presets.Page.FUEL, oneBank))
+        assertTrue(on(Presets.Page.DATA, ram).size >= 24); assertFalse("0108" in on(Presets.Page.FUEL, oneBank)); assertTrue("both banks on one chart", Presets.page(Presets.Page.FUEL, ram, cat).any { it.kind == Kind.CHART && it.sensors == listOf("0106", "0108") })
+        fun lines(c: Map<String, dev.obdash.obd.Sensor>, vararg k: String) = dev.obdash.render.Lines.of(k.map { c.getValue(it) }).associate { it.name to it.cells.mapValues { x -> x.value.key } }
+        assertEquals(mapOf("STFT" to mapOf(1 to "0106", 2 to "0108"), "O2 S1" to mapOf(1 to "0114.v", 2 to "0118.v"), "O2 S2" to mapOf(1 to "0115.v"), "RPM" to mapOf(0 to "010C")), lines(cat, "0106", "0108", "0114.v", "0115.v", "0118.v", "010C"))
+        val four = Sensors.catalog(true); assertEquals(mapOf("O2 S1" to mapOf(1 to "0114.v", 2 to "0116.v")), lines(four, "0114.v", "0116.v"))
+        assertEquals(listOf("0114.v", "0118.v"), Presets.page(Presets.Page.DATA, ram, cat).last().sensors); assertEquals(listOf("0114.v", "0116.v"), Presets.page(Presets.Page.DATA, setOf(0x0C, 0x14, 0x15, 0x16, 0x17), four).last().sensors)
     }
     @Test fun boostIsMeasuredNotGuessed() {
         assertEquals(-65.0, Sensors.derive("calc.boost") { mapOf("010B" to 35.0, "0133" to 100.0)[it] }!!, 0.0); assertEquals(40.0, Sensors.derive("calc.boost") { mapOf("010B" to 140.0, "0133" to 100.0)[it] }!!, 0.0)

@@ -1,7 +1,6 @@
 package dev.obdash.render
 
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -37,8 +36,9 @@ object Colors {
     fun forSensors(s: List<Sensor>, custom: Int?): List<Int> {
         val used = mutableListOf<Int>()
         s.forEachIndexed { i, x ->
-            val bank = when { "B1" in x.short -> BANK1; "B2" in x.short -> BANK2; else -> THIRD }
-            used += if (i == 0 && custom != null) custom else (listOf(bank) + listOf(THIRD, BANK1, BANK2)).firstOrNull { it !in used } ?: INK
+            // Engine speed and throttle, what the driver does, are orange; everything else is blue.
+            val bank = when { "B1" in x.short -> BANK1; "B2" in x.short || x.key == "010C" || x.key == "0111" -> BANK2; else -> BANK1 }
+            used += if (i == 0 && custom != null) custom else (listOf(bank) + listOf(BANK1, BANK2, THIRD)).firstOrNull { it !in used } ?: INK
         }
         return used
     }
@@ -69,6 +69,15 @@ class Frame(
 /** How every gauge in the app is drawn. */
 enum class GaugeStyle(val label: String) { MODERN("Modern"), CLASSIC("Classic");
     companion object { @Volatile var now = MODERN; fun named(s: String) = entries.firstOrNull { it.name == s } ?: MODERN }
+}
+
+/** A line of a table: the same reading from each bank, by bank number. 0 is for readings that have no bank. */
+class Lines(val name: String, val cells: Map<Int, Sensor>) {
+    companion object {
+        private val bank = Regex(" B([1-4])(S[1-4])?$")
+        fun of(ss: List<Sensor>): List<Lines> = ss.groupBy { s -> bank.find(s.short)?.let { s.short.removeRange(it.range) + (it.groupValues[2].ifEmpty { null }?.let { x -> " $x" } ?: "") } ?: s.short }
+            .map { (n, l) -> Lines(n, l.associateBy { bank.find(it.short)?.groupValues?.get(1)?.toInt() ?: 0 }) }
+    }
 }
 
 /** The marks around a dial, at round numbers in the unit shown. [thousands]: labels count in thousands. */
@@ -104,7 +113,7 @@ class Renderer(private val dp: Float) {
         p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(r, 10 * dp, 10 * dp, p)
         val ss = w.sensors.mapNotNull { f.catalog[it] }
         if (ss.isEmpty()) { fit(c, "Sensor not available", r.centerX(), r.centerY(), r.width() * .9f, 14 * dp, Colors.INK2, Paint.Align.CENTER); return }
-        when (w.kind) { Kind.DIGITAL -> digital(c, r, w, ss[0], f); Kind.GAUGE -> gauge(c, r, w, ss[0], f); Kind.CHART -> chart(c, r, w, ss, f) }
+        when (w.kind) { Kind.DIGITAL -> digital(c, r, w, ss[0], f); Kind.GAUGE -> gauge(c, r, w, ss[0], f); Kind.CHART -> chart(c, r, w, ss, f); Kind.TABLE -> table(c, r, w, ss, f) }
     }
 
     /** What to show for a sensor right now, and why, if it is not a fresh number. */
@@ -122,7 +131,8 @@ class Renderer(private val dp: Float) {
     private fun num(w: Widget, s: Sensor, v: Double): String {
         val u = w.shown(s)
         val d = w.decimals ?: Units.digits(s, u)
-        return Units.format(Units.convert(v, s.unit, u), d)
+        // Which way a fuel trim goes matters as much as how far.
+        return Units.format(Units.convert(v, s.unit, u), d).let { if (s.unit == "%" && s.min < 0 && it.any { c -> c in '1'..'9' } && v > 0) "+$it" else it }
     }
 
     private fun header(c: Canvas, r: RectF, w: Widget, s: Sensor, sh: Shown, warn: Boolean, size: Float) {
@@ -194,21 +204,22 @@ class Renderer(private val dp: Float) {
             fit(c, num(w, s, v), x(a, inset), y(a, inset) + down, rad * .55f, size, Colors.INK2, if (!align) Paint.Align.CENTER else if (a == 0f) Paint.Align.LEFT else Paint.Align.RIGHT) }
     }
 
-    /** A thick band that fills up around one big number, like the screen in a new truck. */
+    /** A band that fills up around one big number. */
     private fun modern(d: Dial) = with(d) {
-        val th = (rad * .19f).coerceAtLeast(6 * dp); val line = (rad * .018f).coerceIn(1 * dp, 2.5f * dp); val out = rad - line * 2.5f
-        val full = if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0]
-        arc(out, th, 0f, sweep, mix(Colors.TILE, full, .22f)); zones(out - th - line, 3 * dp)
-        ends(out - th * 1.35f, hs * 1.05f, (rad * .13f).coerceIn(9 * dp, 20 * dp), true)
+        val big = rad >= 62 * dp && marks != null; val th = (rad * if (big) .11f else .15f).coerceAtLeast(5 * dp); val line = (rad * .018f).coerceIn(1 * dp, 2.5f * dp); val out = rad - line; val ls = (rad * .13f).coerceIn(9 * dp, 20 * dp)
+        arc(out, th, 0f, sweep, Colors.GRID); zones(out - th - line, 3 * dp)
+        if (big) marks!!.all.forEach { m -> m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
+            fit(c, it, x(a, k), y(a, k) + ls * .35f, rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
+        else ends(out - th * 1.35f, hs * 1.05f, (rad * .13f).coerceIn(9 * dp, 20 * dp), true)
         if (sh.value != null) {
             // Trims and other signed values fill from zero, not from the left end.
-            val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value); val from = minOf(a, zero); val span = maxOf(Math.abs(a - zero), .8f)
-            arc(out, th, from, span, full); arc(out - th * .68f, th * .32f, from, span, mix(full, Color.BLACK, .28f)); arc(rad, line, from, span, ink)
-            if (rad >= 40 * dp) marks?.all?.forEach { m -> val at = ang(m); if (m.label != null) ray(at, out - th * .62f, out, line, if (at in from..from + span) mix(full, Color.BLACK, .6f) else mix(Colors.TILE, full, .7f)) }
-            ray(a, out - th * 1.3f, rad + line, line * 2.2f, ink)
+            val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
+            arc(out, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0])
+            ray(a, out - th * 1.3f, rad + line, line * 2.4f, ink)
         }
-        number(rad * .66f, (out - th * 1.35f) * 1.72f, cy + rad * .17f)
-        if (sh.value == null) fit(c, sh.note!!, cx, cy + rad * .42f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER) else fit(c, u, cx, cy + rad * .42f, rad * .8f, rad * .17f, Colors.INK2, Paint.Align.CENTER)
+        val base = cy + rad * if (big) .27f else .17f
+        number(rad * if (big) .52f else .66f, if (big) rad * 1.08f else (out - th * 1.35f) * 1.72f, base)
+        if (sh.value == null) fit(c, sh.note!!, cx, base + rad * .24f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER) else fit(c, u, cx, base + rad * .24f, rad * .8f, rad * .16f, Colors.INK2, Paint.Align.CENTER)
     }
 
     /** An analog dial: numbers all the way around, a needle from the middle, and the exact value below it. */
@@ -230,7 +241,26 @@ class Renderer(private val dp: Float) {
         p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawCircle(cx, cy, rad * .085f, p); p.color = Colors.INK2; c.drawCircle(cx, cy, rad * .035f, p)
     }
 
-    private fun mix(a: Int, b: Int, k: Float) = Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
+    /** One line per reading, with a column for each bank that has it. Every value is in its sensor's usual unit. */
+    private fun table(c: Canvas, r: RectF, own: Widget, ss: List<Sensor>, f: Frame) {
+        val w = own.copy(unit = null, decimals = null); val lines = Lines.of(ss); val banks = lines.flatMap { it.cells.keys }.distinct().sorted(); val n = maxOf(1, banks.size)
+        val pad = 8 * dp; val head = if (banks == listOf(0) && own.title == null) 0f else 1f; val h = (r.height() - pad) / (lines.size + head); val top = r.top + pad / 2
+        val fs = (h * .46f).coerceIn(9 * dp, 22 * dp); val names = r.width() * if (n > 2) .22f else .3f; val col = (r.width() - names - pad) / n
+        fun right(i: Int) = r.left + names + col * (i + 1)
+        if (head > 0) { val y = top + h * .5f + fs * .32f
+            own.title?.let { fit(c, it, r.left + pad, y, names - pad, fs * .85f, Colors.INK2, Paint.Align.LEFT) }
+            banks.forEachIndexed { i, b -> if (b > 0) { val tw = fit(c, "Bank $b", right(i), y, col - pad * 2, fs * .85f, Colors.INK2, Paint.Align.RIGHT)
+                // The same colors as the lines on a chart.
+                p.style = Paint.Style.FILL; p.color = when (b) { 1 -> Colors.BANK1; 2 -> Colors.BANK2; else -> Colors.THIRD }; c.drawCircle(right(i) - tw - fs * .5f, y - fs * .28f, fs * .2f, p) } } }
+        lines.forEachIndexed { k, l -> val y0 = top + h * (k + head); val y = y0 + h * .5f + fs * .35f
+            if (k + head > 0) { p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawRect(r.left + pad, y0, r.right - pad, y0 + 1 * dp, p) }
+            fit(c, l.name, r.left + pad, y, names - pad, fs, Colors.INK2, Paint.Align.LEFT)
+            banks.forEachIndexed { i, b -> l.cells[b]?.let { s -> val sh = shown(s, f); val unit = w.shown(s)
+                val us = fs * .7f; text.textSize = us; text.typeface = plain; val uw = text.measureText("°F").coerceAtLeast(text.measureText(unit)) // Numbers line up under each other.
+                fit(c, if (sh.value == null) "" else unit, right(i) - uw, y, uw + 1, us, Colors.INK2, Paint.Align.LEFT)
+                fit(c, sh.value?.let { num(w, s, it) } ?: "—", right(i) - uw - 3 * dp, y, col - uw - pad, fs * 1.1f, if (sh.stale) Colors.INK2 else Colors.INK, Paint.Align.RIGHT) } }
+        }
+    }
 
     private fun chart(c: Canvas, r: RectF, own: Widget, all: List<Sensor>, f: Frame) {
         // One axis: only sensors that share the first one's unit are drawn together.
