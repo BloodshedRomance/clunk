@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -43,8 +44,9 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
+/** On a tablet, lists stay narrow enough to read across. [wide] is for charts, which use all the room there is. */
 @Composable
-fun Titled(title: String, back: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+fun Titled(title: String, back: (() -> Unit)?, wide: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = if (wide) Dp.Infinity else 720.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
     Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) { if (back != null) TextButton(back) { Text("Back") }; Text(title, fontSize = 20.sp, color = Ink) }
     content()
 }
@@ -188,6 +190,7 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         UnitsCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
+        AboutCard { go("licenses") }
         Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     } }
 }

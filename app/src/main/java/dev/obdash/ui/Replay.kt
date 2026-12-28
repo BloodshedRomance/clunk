@@ -70,7 +70,7 @@ fun ReplayScreen(core: Core, id: Long, graphs: () -> Unit, back: () -> Unit) {
     var cursor by remember { mutableLongStateOf(0) }; var span by remember { mutableLongStateOf(60_000) }; var speed by remember { mutableIntStateOf(0) }; var exporting by remember { mutableStateOf(false) }
     LaunchedEffect(speed) { while (speed > 0) { delay(50); cursor = (cursor + 50L * speed).coerceAtMost(len); if (cursor >= len) speed = 0 } }
     fun export(ext: String) { exporting = true; scope.launch { try { val f = withContext(Dispatchers.IO) { val f = File(exports(c), Export.fileName(session!!, ext)); when (ext) { "csv" -> Export.csv(core.dao, id, f); "gpx" -> Export.gpx(core.dao, id, f); else -> Export.json(core.dao, id, f) }; f }; share(c, listOf(f), when (ext) { "csv" -> "text/csv"; "gpx" -> "application/gpx+xml"; else -> "application/json" }) } finally { exporting = false } } }
-    Titled(if (session?.demo == true) "Replay · DEMO DATA" else "Replay", back) {
+    Titled(if (session?.demo == true) "Replay · DEMO DATA" else "Replay", back, wide = true) {
         val s = src
         if (s == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return@Titled }
         Row(verticalAlignment = Alignment.CenterVertically) {

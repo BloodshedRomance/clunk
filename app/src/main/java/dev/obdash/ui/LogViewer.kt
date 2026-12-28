@@ -71,7 +71,7 @@ fun LogViewerScreen(core: Core, asked: Long, report: (Long) -> Unit, back: () ->
     LaunchedEffect(picked, again) { if (picked != 0L) { loading = true; data = loadLog(core, picked); loading = false } }
     val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE; val title = if (data?.session?.demo == true) "Graphs · DEMO DATA" else "Graphs"
     // Sideways there is no height to spare, so everything above the graph shares one row.
-    @Composable fun frame(c: @Composable ColumnScope.() -> Unit) { if (land) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), content = c) else Titled(title, back, c) }
+    @Composable fun frame(c: @Composable ColumnScope.() -> Unit) { if (land) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), content = c) else Titled(title, back, true, c) }
     frame {
         val d = data
         if (list?.isEmpty() == true) { Text("Nothing recorded yet. Tap Record on a dashboard to start.", color = Ink2); return@frame }

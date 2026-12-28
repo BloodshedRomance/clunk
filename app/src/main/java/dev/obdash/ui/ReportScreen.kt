@@ -42,7 +42,7 @@ fun ReportScreen(core: Core, id: Long, back: () -> Unit) {
     // Something that never changed is one number, and the summary already has it.
     LaunchedEffect(d) { if (d != null) off = all.filter { w -> w.sensors.all { k -> d.series[k].orEmpty().map { it.second }.distinct().size < 2 } }.map { it.id }.toSet() }
     LaunchedEffect(d) { d?.series?.keys?.let { k -> if (x !in k) x = k.firstOrNull() ?: x; if (y !in k) y = k.lastOrNull() ?: y } }
-    Titled(if (d?.session?.demo == true) "Report · DEMO DATA" else "Report", back) {
+    Titled(if (d?.session?.demo == true) "Report · DEMO DATA" else "Report", back, wide = true) {
         if (d == null) { if (gone) Text("That recording is gone.", color = Ink2) else LinearProgressIndicator(Modifier.fillMaxWidth()); return@Titled }
         val blocks = remember(d, off, x, y) { Report.blocks(d, all.filter { it.id !in off }, x to y) }
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -43,4 +43,11 @@ class CarTest {
         core.toggleRecording(); pump { core.recorder.current.value != null }; assertEquals("Stop", (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[2].title.toString())
         core.toggleRecording(); pump { core.recorder.current.value == null }; ctl.moveToState(Lifecycle.State.DESTROYED)
     }
+
+    @Test fun releaseBuildsOnlyTrustAndroidAuto() {
+        val app = ApplicationProvider.getApplicationContext<App>()
+        val hosts = androidx.car.app.validation.HostValidator.Builder(app).addAllowedHosts(R.array.car_hosts).build().allowedHosts
+        assertEquals(setOf("com.google.android.projection.gearhead"), hosts.keys)
+        val keys = hosts.values.single(); assertEquals(4, keys.toSet().size); assertTrue(keys.all { it.matches(Regex("[0-9a-f]{64}")) })
+    }
 }
