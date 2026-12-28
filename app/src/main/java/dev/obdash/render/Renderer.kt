@@ -178,7 +178,9 @@ class Renderer(private val dp: Float) {
         val hs = (r.height() * .09f).coerceIn(11 * dp, 18 * dp); val wide = GaugeStyle.now == GaugeStyle.MODERN && r.width() >= r.height() * 1.7f
         if (GaugeStyle.now == GaugeStyle.MODERN && !wide) {
             // The name sits right above the arc, and the two together in the middle of the tile.
-            val gap = 6 * dp; val room = r.height() - 16 * dp; val rad = minOf((r.width() - 16 * dp) / 2, (room - hs - gap) / 1.72f); val y = r.top + 8 * dp + (room - hs - gap - rad * 1.72f) / 2
+            val gap = 6 * dp; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - hs - gap) / k)
+            // A large dial has its scale inside, so nothing hangs below the arc.
+            val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - hs - gap - rad * tall) / 2
             fit(c, (if (warn) "⚠ " else "") + name(w, s), r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
             modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + hs + gap + rad, rad)); if (warn) border(c, r); return
         }
@@ -219,6 +221,7 @@ class Renderer(private val dp: Float) {
         val lo = w.low(s); val hi = w.high(s); val u = w.shown(s); val start = 150f; val sweep = 240f
         val marks = Marks.of(Units.convert(lo, s.unit, u), Units.convert(hi, s.unit, u), if (rad >= 100 * dp) 8 else 6)
         val value = sh.value?.let { num(w, s, it) } ?: "—"
+        val large = rad >= 72 * dp && marks != null
         val ink = if (sh.stale) Colors.INK2 else if (warn) Colors.WARN else Colors.INK
         fun ang(v: Double) = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0).toFloat() * sweep
         fun ang(m: Marks.Mark) = ang(Units.back(m.at, s.unit, u))
@@ -228,11 +231,11 @@ class Renderer(private val dp: Float) {
         /** An arc whose outer edge is [outer] from the middle. */
         fun arc(outer: Float, width: Float, from: Float, span: Float, color: Int) { val m = outer - width / 2; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = width; p.color = color; c.drawArc(cx - m, cy - m, cx + m, cy + m, start + from, span, false, p) }
         fun zones(outer: Float, width: Float) { w.warnHigh?.let { if (it < hi) arc(outer, width, ang(it), sweep - ang(it), Colors.WARN) }; w.warnLow?.let { if (it > lo) arc(outer, width, 0f, ang(it), Colors.WARN) } }
-        /** The value, sized for the widest number the dial can show so it does not jump around. */
-        fun number(size: Float, max: Float, base: Float) {
+        /** The value, sized for the widest number the dial can show so it does not jump around. Without a [line] to stand on it is centered on the dial. Returns its line. */
+        fun number(size: Float, max: Float, line: Float?): Float {
             text.typeface = bold; text.textAlign = Paint.Align.CENTER; text.textSize = size
             text.textSize *= minOf(1f, max / listOf(num(w, s, lo), num(w, s, hi), value).maxOf { text.measureText(it) })
-            text.color = ink; c.drawText(value, cx, base, text); text.typeface = plain
+            val base = line ?: (cy + text.textSize * .711f / 2); text.color = ink; c.drawText(value, cx, base, text); text.typeface = plain; return base
         }
         fun ends(inset: Float, down: Float, size: Float, align: Boolean) { for ((v, a) in listOf(lo to 0f, hi to sweep))
             fit(c, num(w, s, v), x(a, inset), y(a, inset) + down, rad * .55f, size, Colors.INK2, if (!align) Paint.Align.CENTER else if (a == 0f) Paint.Align.LEFT else Paint.Align.RIGHT) }
@@ -240,7 +243,7 @@ class Renderer(private val dp: Float) {
 
     /** A band that fills up around one big number. */
     private fun modern(d: Dial) = with(d) {
-        val big = rad >= 72 * dp && marks != null; val th = (rad * if (big) .11f else .15f).coerceAtLeast(5 * dp); val line = (rad * .018f).coerceIn(1 * dp, 2.5f * dp); val out = rad - line; val ls = (rad * .13f).coerceIn(9 * dp, 20 * dp)
+        val big = large; val th = (rad * if (big) .11f else .15f).coerceAtLeast(5 * dp); val line = (rad * .018f).coerceIn(1 * dp, 2.5f * dp); val out = rad - line; val ls = (rad * .13f).coerceIn(9 * dp, 20 * dp)
         arc(out, th, 0f, sweep, Colors.GRID); zones(out - th - line, 3 * dp)
         if (big) marks!!.all.forEach { m -> if (m.label == null) ray(ang(m), out - th * 1.25f - rad * .03f, out - th * 1.25f, line * .7f, Colors.STALE); m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
             fit(c, it, x(a, k), y(a, k) + ls * .35f, rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
@@ -251,8 +254,7 @@ class Renderer(private val dp: Float) {
             arc(out, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0])
             ray(a, out - th * 1.3f, rad + line, line * 2.4f, ink)
         }
-        val base = cy + rad * if (big) .27f else .17f
-        number(rad * if (big) .52f else .66f, if (big) rad * 1.08f else (out - th * 1.35f) * 1.72f, base)
+        val base = if (big) number(rad * .52f, rad * 1.04f, null) else number(rad * .66f, (out - th * 1.35f) * 1.72f, cy + rad * .17f)
         if (sh.value == null) fit(c, sh.note!!, cx, base + rad * .24f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER)
         else if (sh.stale) fit(c, "$u · ${sh.note}", cx, base + rad * .24f, rad * 1.2f, maxOf(rad * .16f, 9 * dp), Colors.WARN, Paint.Align.CENTER) else fit(c, u, cx, base + rad * .24f, rad * .8f, rad * if (big) .16f else .2f, Colors.INK2, Paint.Align.CENTER)
     }
