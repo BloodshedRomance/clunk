@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.Core
 import dev.obdash.data.Kind
 import dev.obdash.data.Widget
@@ -31,7 +32,7 @@ internal fun parseLimit(t: String, s: Sensor, unit: String): Result<Double?> =
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, save: (Widget) -> Unit) {
-    val cat = core.catalog(); val supported = core.engine.info.value?.supported
+    val info by core.engine.info.collectAsStateWithLifecycle(); val cat = core.catalog(); val supported = info?.supported
     var kind by remember { mutableStateOf(start.kind) }; var sensors by remember { mutableStateOf(start.sensors) }; var title by remember { mutableStateOf(start.title ?: "") }
     val s = cat[sensors.firstOrNull()] ?: cat.getValue("010C")
     var unit by remember { mutableStateOf(start.unit ?: s.unit) }; var color by remember { mutableStateOf(start.color) }; var seconds by remember { mutableIntStateOf(start.seconds) }

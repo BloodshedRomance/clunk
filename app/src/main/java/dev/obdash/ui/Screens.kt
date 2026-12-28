@@ -124,7 +124,7 @@ fun SensorsScreen(core: Core, back: () -> Unit) {
             val v = now.let { core.engine.live.series(s.key) }; val last = v?.lastValue(); val on = s.key in prefs.logged
             Row(Modifier.fillMaxWidth().clickable { core.settings.logged(if (on) prefs.logged - s.key else prefs.logged + s.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(on, null, Modifier.padding(8.dp)); Column(Modifier.weight(1f)) { Text(s.name, color = Ink); Text(s.key, color = Ink2, fontSize = 11.sp) }
-                Column(horizontalAlignment = Alignment.End) { Text(last?.let { "${Units.format(it.second, s.decimals)} ${s.unit}" } ?: "—", color = if (last != null && now - last.first < 7000) Ink else Ink2); Text("%.1f per s".format(v?.rate(now) ?: 0.0), color = Ink2, fontSize = 11.sp) }
+                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(last?.let { "${Units.format(it.second, s.decimals)} ${s.unit}" } ?: "—", color = if (last != null && now - last.first < 7000) Ink else Ink2); Text("%.1f per s".format(v?.rate(now) ?: 0.0), color = Ink2, fontSize = 11.sp) }
             }
         } }
     }

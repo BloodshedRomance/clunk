@@ -1,0 +1,45 @@
+package dev.obdash
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.RectF
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.testing.ScreenController
+import androidx.car.app.testing.TestCarContext
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.obdash.car.DashScreen
+import dev.obdash.obd.Link
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CarTest {
+    private fun pump(until: () -> Boolean) { val end = System.currentTimeMillis() + 15_000
+        while (!until() && System.currentTimeMillis() < end) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(20) } }
+
+    @Test fun carShowsTheSavedDashboards() {
+        val app = ApplicationProvider.getApplicationContext<App>(); val core = app.core
+        val screen = DashScreen(TestCarContext.createCarContext(app)); val ctl = ScreenController(screen)
+        fun shot(name: String): Bitmap { val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888); screen.paint(Canvas(b), RectF(0f, 80f, 1280f, 720f), 1.33f)
+            File("build/car").mkdirs(); FileOutputStream("build/car/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; return b }
+        ctl.moveToState(Lifecycle.State.RESUMED); pump { false.also { Thread.sleep(1) } || core.settings.now.lastDashboard >= 0 }
+        shot("no-adapter")
+        core.setDemo(true); pump { core.engine.link.value is Link.Connected && core.engine.live.series("0105")?.lastValue() != null && core.engine.live.series("calc.trim2")?.lastValue() != null }
+        assertTrue("" + core.engine.link.value, core.engine.link.value is Link.Connected)
+        Thread.sleep(2500); shot("ram")
+        val t = screen.onGetTemplate() as NavigationTemplate; val a = t.actionStrip!!.actions
+        assertEquals(listOf("Previous", "Next", "Record"), a.map { it.title.toString() })
+        a[1].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {}); pump { core.engine.live.series("0114.v")?.lastValue() != null }
+        assertNotNull("the page turn changes what is asked for", core.engine.live.series("0114.v")?.lastValue()); Thread.sleep(2500); shot("o2")
+        core.toggleRecording(); pump { core.recorder.current.value != null }; assertEquals("Stop", (screen.onGetTemplate() as NavigationTemplate).actionStrip!!.actions[2].title.toString())
+        core.toggleRecording(); pump { core.recorder.current.value == null }; ctl.moveToState(Lifecycle.State.DESTROYED)
+    }
+}
