@@ -339,14 +339,14 @@ class Renderer(private val dp: Float) {
             marks?.all?.forEach { m -> val named = m.label != null; ray(ang(m), edge - long * (if (named) 1f else .55f), edge, line * if (named) 1.4f else .7f, if (named) Colors.INK else Colors.INK2)
                 if (labels && named) { val k = edge - long - ls * .8f; fit(c, m.label!!, x(ang(m), k), y(ang(m), k) + ls * .35f, this.rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
         }
-        needle(outer, w.color ?: Colors.NEEDLE); needle(fan, second)
-        for ((d, k) in listOf(outer to .07f, fan to .035f)) { p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawCircle(d.cx, d.cy, rad * k, p); p.color = Colors.INK2; c.drawCircle(d.cx, d.cy, rad * k * .4f, p) }
-        // The number sits in a window that the needle passes behind, so it can always be read.
+        // The number sits in a window on the face, and the needle sweeps over it like on a real gauge.
         val box = RectF(cx - rad * .33f, cy - rad * .56f, cx + rad * .33f, cy - rad * .16f); p.style = Paint.Style.FILL; p.color = Colors.TILE; c.drawRoundRect(box, rad * .05f, rad * .05f, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1 * dp; p.color = Colors.GRID; c.drawRoundRect(box, rad * .05f, rad * .05f, p)
         val roomy = rad >= 80 * dp; outer.number(rad * .34f, rad * .58f, cy - rad * if (roomy) .28f else .24f)
         // On a small dial the window only has room for the number.
         fit(c, sh.note ?: outer.u, cx, cy + rad * if (roomy) -.185f else .27f, rad * .6f, maxOf(rad * .085f, 7 * dp), if (sh.stale && sh.value != null) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
+        needle(outer, w.color ?: Colors.NEEDLE); needle(fan, second)
+        for ((d, k) in listOf(outer to .07f, fan to .035f)) { p.style = Paint.Style.FILL; p.color = Colors.GRID; c.drawCircle(d.cx, d.cy, rad * k, p); p.color = Colors.INK2; c.drawCircle(d.cx, d.cy, rad * k * .4f, p) }
         // The second value and its unit, together in the middle below the fan.
         val unit = if (fan.u == outer.u || fan.u.length < 3) "${s2.short} ${fan.u}" else fan.u; val said = if (sh2.value == null) "" else " $unit"; val y = cy + rad * .9f; val us = maxOf(rad * .075f, 7 * dp)
         text.typeface = bold; text.textSize = rad * .13f; val nw = text.measureText(fan.value); text.typeface = plain; text.textSize = us; val x = cx - (nw + text.measureText(said)) / 2
