@@ -261,9 +261,11 @@ class Renderer(private val dp: Float) {
         // The number and its unit sit together in what is left above the bar.
         val room = y0 - 6 * dp - top; val size = room * .95f; val base = top + room * .5f + size * .3f; val us = size * .4f
         val name = label(w, s).uppercase() + ":"; text.typeface = plain; text.textSize = us; val uw = text.measureText(u) + 5 * dp; val nw = minOf(text.measureText(name) + 8 * dp, len * .4f)
-        text.typeface = bold; text.textSize = size; text.textSize *= minOf(1f, (len - uw - nw) / text.measureText(num(w, s, hi))); text.textAlign = Paint.Align.LEFT; val tw = text.measureText(value); val x = cx - (tw + uw + nw) / 2 + nw
+        text.typeface = bold; text.textSize = size; text.textSize *= minOf(1f, (len - uw - nw) / text.measureText(num(w, s, hi))); text.textAlign = Paint.Align.LEFT; val tw = text.measureText(value); val x = cx - (tw + uw + nw) / 2 + nw; val big = text.textSize
         text.color = ink; c.drawText(value, x, base, text); text.typeface = plain
-        fit(c, name, x - nw, base, nw - 6 * dp, us, Colors.INK2, Paint.Align.LEFT)
+        // The name is centered on the height of the number. Capitals and digits are both .711 of the text size high.
+        text.textSize = us; val ns = us * ((nw - 6 * dp) / text.measureText(name)).coerceIn(.72f, 1f)
+        fit(c, name, x - nw, base - (big - ns) * .711f / 2, nw - 6 * dp, ns, Colors.INK2, Paint.Align.LEFT)
         fit(c, if (sh.value == null) sh.note!! else u, x + tw + 5 * dp, base, len / 2, if (sh.value == null) hs else us, Colors.INK2, Paint.Align.LEFT)
     }
 
