@@ -60,7 +60,7 @@ fun Titled(title: String, back: (() -> Unit)?, wide: Boolean = false, content: @
 internal fun date(t: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(t))
 
 fun share(c: Context, files: List<File>, mime: String) {
-    val uris = ArrayList(files.map { FileProvider.getUriForFile(c, "dev.obdash.files", it) })
+    val uris = ArrayList(files.map { FileProvider.getUriForFile(c, c.packageName + ".files", it) })
     val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uris[0]).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newRawUri("", uris[0]) }
     c.startActivity(Intent.createChooser(i, null))
 }

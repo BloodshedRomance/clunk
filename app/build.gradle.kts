@@ -62,3 +62,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
+
+// Google Play has its own package name, so it installs beside the GitHub version, which keeps dev.obdash.
+androidComponents { onVariants(selector().withBuildType("release")) { it.applicationId.set("com.bloodshedromance.clunk") } }

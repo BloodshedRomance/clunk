@@ -35,7 +35,7 @@
         </service>
         <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="dev.obdash.files" android:exported="false" android:grantUriPermissions="true">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths" />
         </provider>
     </application>
