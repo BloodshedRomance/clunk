@@ -30,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.core
 import dev.obdash.obd.Link
@@ -48,25 +50,28 @@ fun linkText(l: Link, now: Long): String = when (l) {
     Link.Idle -> "Not connected"
 }
 
+/** Text on a filled button. */
+private fun on(c: Color) = if (c.luminance() > .32f) Color.Black else Color.White
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Colors.PAGE), SystemBarStyle.dark(Colors.PAGE)); super.onCreate(b)
         setContent {
-            val prefs by core.settings.flow.collectAsStateWithLifecycle(); val look = Colors.Look.entries.firstOrNull { it.name == prefs.look } ?: Colors.Look.DARK
-            Colors.look = look; dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(prefs.gauges)
+            val prefs by core.settings.flow.collectAsStateWithLifecycle()
+            Colors.use(prefs); val look = Colors.look; dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(prefs.gauges)
             LaunchedEffect(look) { val s = if (look.dark) SystemBarStyle.dark(Colors.PAGE) else SystemBarStyle.light(Colors.PAGE, Colors.PAGE); enableEdgeToEdge(s, s) }
-            MaterialTheme(if (!look.dark) lightColorScheme(primary = Accent, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2, secondaryContainer = Color(0xFFCFE2F8), onSecondaryContainer = Ink) else darkColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2,
-                surfaceContainer = Color(0xFF222222), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainerHigh = Color(0xFF2A2A2A), surfaceContainerHighest = Color(0xFF333333), secondaryContainer = Color(0xFF24405F), onSecondaryContainer = Ink)) {
+            MaterialTheme(if (!look.dark) lightColorScheme(primary = Accent, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2, onPrimary = on(Accent), secondaryContainer = lerp(Tile, Accent, .22f), onSecondaryContainer = Ink) else darkColorScheme(primary = Accent, onPrimary = on(Accent), background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2,
+                surfaceContainer = Color(0xFF222222), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainerHigh = Color(0xFF2A2A2A), surfaceContainerHighest = Color(0xFF333333), secondaryContainer = lerp(Tile, Accent, .35f), onSecondaryContainer = Ink)) {
                 // Kept outside, so changing the look redraws the screen you are on instead of leaving it.
-                val at = rememberSaveable { mutableStateOf("dash") }
-                key(look) { Root(at) }
+                val at = rememberSaveable { mutableStateOf("dash") }; val scroll = androidx.compose.foundation.rememberScrollState()
+                key(look, Colors.theme, Colors.own) { Root(at, scroll) }
             }
         }
     }
     override fun onStart() { super.onStart(); core.attach("phone") }
     override fun onStop() { core.detach("phone"); super.onStop() }
 
-    @Composable private fun Root(place: androidx.compose.runtime.MutableState<String>) {
+    @Composable private fun Root(place: androidx.compose.runtime.MutableState<String>, scroll: androidx.compose.foundation.ScrollState) {
         val prefs by core.settings.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle()
         var at by place
         val screen = if (at == "dash" && prefs.adapter == null && !demo) "setup" else at
@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 screen == "timing" -> PerformanceScreen(core) { at = "dash" }
                 screen == "codes" -> CodesScreen(core) { at = "dash" }
                 screen == "history" -> HistoryScreen(core, { at = "dash" }) { at = "replay:$it" }
-                screen == "settings" -> SettingsScreen(core, { at = "dash" }) { at = it }
+                screen == "settings" -> SettingsScreen(core, { at = "dash" }, scroll) { at = it }
                 screen.startsWith("replay:") -> ReplayScreen(core, screen.substringAfter(":").toLong(), { at = "graphs:" + screen.substringAfter(":") }) { at = "history" }
                 screen.startsWith("graphs:") -> screen.substringAfter(":").toLong().let { id -> LogViewerScreen(core, id, { at = "report:$it" }) { at = if (id == 0L) "dash" else "replay:$id" } }
                 screen.startsWith("report:") -> ReportScreen(core, screen.substringAfter(":").toLong()) { at = "graphs:" + screen.substringAfter(":") }
