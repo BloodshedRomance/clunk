@@ -18,6 +18,8 @@ interface Transport {
 }
 
 class LinkLost(message: String, cause: Throwable? = null) : IOException(message, cause)
+/** The adapter lost power for a moment: it announced itself without being asked and has forgotten its settings. */
+class AdapterRestarted : IOException("Adapter restarted by itself, check that it sits firmly")
 class NotAnElm(message: String) : IOException(message)
 
 /**
@@ -77,7 +79,9 @@ class Elm327(private val t: Transport) {
         while (true) { val r = t.incoming.tryReceive(); if (r.isClosed) throw LinkLost("Link closed", r.exceptionOrNull()); if (r.isFailure) break }
         buf.clear()
         t.send(cmd + "\r")
-        return try { readPrompt(timeoutMs) } catch (e: TimeoutCancellationException) {
+        return try {
+            readPrompt(timeoutMs).also { if (cmd != "ATZ" && cmd != "ATI" && "ELM327" in it.uppercase()) throw AdapterRestarted() }
+        } catch (e: TimeoutCancellationException) {
             // Stop whatever it is doing and swallow the late answer, so it cannot be taken for the next one.
             t.send("\r")
             try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw LinkLost("Adapter stopped answering", e2) }

@@ -98,7 +98,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                     }
                     savedProtocol = info.protocol; _info.value = info; attempt = 0; up = true; upAt = clock(); used = speed; before = elm.requests
                     _link.value = Link.Connected(info); _events.emit(EngineEvent.Up(info, clock()))
-                    val lost = poll(elm, info)
+                    val lost = try { poll(elm, info) } catch (e: AdapterRestarted) { e.message!! }
                     up = false; down(lost)
                     _link.value = Link.NoVehicle(lost, elm.batteryVolts())
                     elm.reset() // Reconnect from a clean start; if the adapter itself is stuck this fails and Bluetooth is reopened.

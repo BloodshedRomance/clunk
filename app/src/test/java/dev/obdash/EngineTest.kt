@@ -47,6 +47,13 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(60_000); val n = r.sim.sent.size; advanceTimeBy(120_000)
         val s = r.sim.sent.drop(n).filter { it.startsWith("01") }; assertTrue("${s.count { it.length > 5 }} of ${s.size}", s.count { it.length > 5 } <= 8); assertTrue(r.ev.none { it is EngineEvent.Down })
     }
+    @Test fun anAdapterThatRestartsIsSetUpAgainAtOnce() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        val resets = r.sim.sent.count { it == "ATZ" }; val n = r.samples("010C").size; var once = true
+        r.sim.override = { if (once && it.startsWith("01")) { once = false; "\r\rELM327 v1.5" } else null }; advanceTimeBy(3000)
+        assertFalse(once); assertEquals(resets + 1, r.sim.sent.count { it == "ATZ" }); assertTrue(r.e.link.value is Link.Connected); assertTrue(r.samples("010C").size > n + 3)
+        assertTrue(r.ev.filterIsInstance<EngineEvent.Down>().single().why.contains("restarted by itself")); assertEquals(PollSpeed.NORMAL, r.e.speed)
+    }
     @Test fun believesTheEngineComputer() = runTest {
         val r = Rig(this) { SimAdapter(it, twoModules = true) }; r.e.show("p", setOf("010C")); r.e.start { r.sim }; advanceTimeBy(4000)
         assertTrue(r.samples("010C").isNotEmpty()); assertTrue(r.samples("010C").all { it.value < 5000 })
