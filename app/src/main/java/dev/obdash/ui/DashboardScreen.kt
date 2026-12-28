@@ -144,7 +144,7 @@ private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: ()
         Box {
             TextButton({ menu = true }, Modifier.semantics { contentDescription = "Menu" }) { Text("⋮", color = Ink, fontSize = 20.sp) }
             DropdownMenu(menu, { menu = false }) {
-                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
+                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Graphs" to "graphs:0", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
                 DropdownMenuItem({ Text("Rename dashboard") }, { menu = false; rename() })
                 DropdownMenuItem({ Text("Add dashboard") }, { menu = false; addPage() })
             }

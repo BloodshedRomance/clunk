@@ -59,6 +59,8 @@ class Settings(c: Context) {
     fun speed(s: dev.obdash.obd.PollSpeed) = put { putString("speed", s.name) }
     fun sound(b: Boolean) = put { putBoolean("sound", b) }
     fun warnSound(s: String) = put { putString("warnSound", s) }
+    /** Sensors checked on the graphs page, in the order they were checked. */
+    var graphed: List<String> get() = p.getString("graphed", null)?.split(' ')?.filter { it.isNotEmpty() } ?: listOf("010C", "010D", "0111", "0104"); set(l) = p.edit { putString("graphed", l.distinct().joinToString(" ")) }
     fun byVin(b: Boolean) = put { putBoolean("byVin", b) }
     /** True until the starting page of a new vehicle has been matched to what that vehicle reports. */
     var fit get() = p.getBoolean("fit", false); set(b) = p.edit { putBoolean("fit", b) }

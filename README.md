@@ -14,7 +14,8 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 - Made for cheap adapters: finds the speed yours can handle, keeps the gauges on screen quick while logging, and shows whether the adapter itself is misbehaving. Fixed speeds are there too.
 - Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
 - Data log: every 1, 5 or 10 minutes, saves a CSV file with all the sensor data received during that time.
-- Graphs: summary, fuel trim maps by rpm and load, any sensor against another, PDF.
+- Graphs: every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
+- Report: summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
 - Custom sensors, warning sounds with their own volume (built-in or from the phone), GPS track, 0-60 and quarter mile timing.
 - An Android Auto screen, with the limits described below.
@@ -52,7 +53,7 @@ Set it up while parked, and do not operate it while driving. Readings can be wro
 Settings > Data log: Off, 1, 5 or 10 minutes. While on, every available sensor is recorded continuously from engine start. At each interval, all the readings received since the last file are saved as a new CSV in `Download/CLUNK`; whatever is left is saved when the trip ends.
 Only the newest 10 files are kept; older ones are deleted from that folder. With upload on, unsent files are kept longer, up to 100. Move a file to another folder to keep it. The recordings inside the app are not deleted.
 Columns: `time_utc,elapsed_s,type,pid,name,value,unit,note`. One row per reading; parts of a trip share one timeline and can be joined.
-Any recording has a Graphs button: summary, fuel trim maps by rpm and load, charts, any sensor against another, and a PDF.
+Menu > Graphs opens the newest recording; any other can be picked there. Each sensor is drawn on its own scale, and tapping its name shows that scale on the left. Report, PDF has the summary, fuel trim maps, and any sensor against another.
 `tools/log_receiver.py FOLDER` receives uploads on your own network.
 
 ## Testing over Bluetooth without a vehicle
