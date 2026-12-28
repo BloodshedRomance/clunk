@@ -53,6 +53,29 @@ class ExtrasTest {
         val r = rec(); val d = log(r); r.logEvery = 1; r.start(); now += 1000; r.put("010C", 1.0); r.tick(); now += 600_000; d.tick(now); now += 1000; r.put("010C", 2.0); r.stop(); d.tick(now); assertEquals(2, files.size)
     }
 
+    private inner class Deleting(var stuck: Boolean = false) : LogSink {
+        override suspend fun write(name: String, body: suspend (Writer) -> Unit) = sink.write(name, body)
+        override suspend fun delete(uri: String) { if (stuck) throw SecurityException("no"); files.remove(uri) }
+    }
+    private suspend fun old(n: Int, name: String = "old", sent: Boolean = false) = repeat(n) { val f = "$name-$it"; files[f] = ""; db.dao().add(LogFile(sessionId = 1, name = f, uri = f, bytes = 1, createdAt = 1, uploaded = sent)) }
+    @Test fun onlyTheNewestLogFilesAreKept() = runBlocking {
+        val r = rec(); val d = DataLog(db.dao(), Deleting()) { r.current.value?.let { it.id to now - it.startElapsed } }; r.logEvery = 1; r.start()
+        repeat(15 * 60 - 1) { now += 1000; r.put("010C", 1.0 + it); r.tick(); d.tick(now) }; r.stop(); d.tick(now)
+        assertEquals(10, files.size); assertTrue(files.keys.last().endsWith("-part015.csv")); assertTrue(files.keys.first().endsWith("-part006.csv")); assertEquals(files.keys, db.dao().logFilesNow().map { it.name }.toSet())
+        assertEquals("the recording keeps everything", 899, db.dao().sensors(1).sumOf { it.n })
+    }
+    @Test fun oldLogFilesGoAtStartAndDemoOnesCountApart() = runBlocking {
+        old(12); old(12, "DEMO-old", true); DataLog(db.dao(), Deleting()) { null }.tick(now)
+        assertEquals((2..11).map { "old-$it" } + (2..11).map { "DEMO-old-$it" }, files.keys.toList())
+    }
+    @Test fun unsentLogFilesWaitForUploadButNotForever() = runBlocking {
+        old(5, "sent", true); old(120); DataLog(db.dao(), Deleting(), { true }) { null }.tick(now); assertEquals((20..119).map { "old-$it" }, files.keys.toList())
+    }
+    @Test fun aLogFileThatCannotBeDeletedIsTriedAgain() = runBlocking {
+        val s = Deleting(true); old(11); val d = DataLog(db.dao(), s) { null }; d.tick(now); assertEquals(11, db.dao().logFilesNow().size); assertNull(d.problem.value)
+        s.stuck = false; DataLog(db.dao(), s) { null }.tick(now); assertEquals(10, files.size)
+    }
+
     @Test fun upgradeKeepsOldData() = runBlocking {
         val name = "old.db"; ctx.deleteDatabase(name); val s = Json.parseToJsonElement(File("schemas/dev.obdash.data.Db/1.json").readText()).jsonObject["database"]!!.jsonObject
         ctx.openOrCreateDatabase(name, 0, null).use { o ->

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.Core
+import dev.obdash.data.DataLog
 import dev.obdash.data.Upload
 import dev.obdash.obd.CustomSensor
 import dev.obdash.obd.PerformanceTimer
@@ -96,6 +97,7 @@ fun DataLogCard(core: Core) {
         val opts = listOf(0 to "Off", 1 to "1 min", 5 to "5 min", 10 to "10 min")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { opts.forEachIndexed { i, (n, t) -> SegmentedButton(p.dataLog == n, { core.setDataLog(n) }, SegmentedButtonDefaults.itemShape(i, opts.size), icon = {}) { Text(t) } } }
         Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this phone.", color = Ink2, fontSize = 13.sp)
+        Text("Keeps the newest ${DataLog.KEEP} files and deletes older ones." + (if (p.uploadUrl.isNotEmpty()) " Files not uploaded yet are kept longer." else "") + " Full trips stay under Recordings.", color = Ink2, fontSize = 13.sp)
         files.firstOrNull()?.let { Text("Latest: ${it.name}, ${maxOf(1, it.bytes / 1024)} KB", color = Ink2, fontSize = 13.sp) }
         bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) } }
 }
