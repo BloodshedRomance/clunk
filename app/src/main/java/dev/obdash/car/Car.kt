@@ -124,11 +124,9 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
 }
 
 /**
- * Where to draw on a surface of [w] by [h]. The car's buttons lie over the top edge and fade after a few seconds, but the area
- * the car reports keeps their space free, so the top is always used. After a change between split and full screen the
- * reported area can still be the old one: if it does not fit, or leaves much of the surface empty, it is ignored.
+ * Where to draw on a surface of [w] by [h]. The surface keeps its size in split screen; the [area] the car reports is the part
+ * that shows. The car's buttons lie over the top edge and fade after a few seconds, but the car can go on reporting their
+ * space as taken, so the top only gets the same margin as the bottom.
  */
-internal fun room(area: Rect?, w: Int, h: Int): Rect {
-    val all = Rect(0, 0, w, h); if (area == null || area.isEmpty || !all.contains(area)) return all
-    return if (area.width() < w * .75f || h - area.bottom > h * .25f) all else Rect(area.left, 0, area.right, area.bottom)
-}
+internal fun room(area: Rect?, w: Int, h: Int): Rect =
+    if (area == null || area.isEmpty || !Rect(0, 0, w, h).contains(area)) Rect(0, 0, w, h) else Rect(area.left, minOf(area.top, h - area.bottom), area.right, area.bottom)

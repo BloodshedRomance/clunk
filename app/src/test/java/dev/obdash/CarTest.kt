@@ -53,11 +53,14 @@ class CarTest {
 
     @Test fun theDialsFillTheScreen() {
         fun r(l: Int, t: Int, r: Int, b: Int) = android.graphics.Rect(l, t, r, b)
-        assertEquals("nothing reported yet", r(0, 0, 1280, 720), dev.obdash.car.room(null, 1280, 720))
-        assertEquals("the space behind the buttons is used", r(20, 0, 1260, 700), dev.obdash.car.room(r(20, 110, 1260, 700), 1280, 720))
-        assertEquals("left over from split screen", r(0, 0, 1280, 720), dev.obdash.car.room(r(0, 0, 800, 720), 1280, 720))
-        assertEquals("left over from full screen", r(0, 0, 800, 720), dev.obdash.car.room(r(0, 110, 1280, 720), 800, 720))
-        assertEquals("left over from a shorter window", r(0, 0, 800, 720), dev.obdash.car.room(r(0, 0, 800, 400), 800, 720))
+        assertEquals("nothing reported yet", r(0, 0, 800, 400), dev.obdash.car.room(null, 800, 400))
+        // These areas are what Android Auto reported on an 800x480 and a 1280x720 screen.
+        assertEquals("full screen, space kept for the buttons", r(12, 12, 788, 388), dev.obdash.car.room(r(12, 88, 788, 388), 800, 400))
+        assertEquals("small split screen", r(22, 24, 464, 376), dev.obdash.car.room(r(22, 34, 464, 376), 800, 400))
+        assertEquals("full screen, buttons in a column", r(100, 16, 1174, 684), dev.obdash.car.room(r(100, 16, 1174, 684), 1190, 700))
+        assertEquals("left of the split", r(12, 16, 758, 684), dev.obdash.car.room(r(12, 96, 758, 684), 1190, 700))
+        assertEquals("right of the split", r(792, 24, 1178, 676), dev.obdash.car.room(r(792, 88, 1178, 676), 1190, 700))
+        assertEquals("an area that does not fit", r(0, 0, 800, 400), dev.obdash.car.room(r(12, 96, 1174, 684), 800, 400))
     }
 
     @Test fun releaseBuildsOnlyTrustAndroidAuto() {
