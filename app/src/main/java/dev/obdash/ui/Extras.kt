@@ -116,7 +116,7 @@ fun UnitsCard(core: Core) {
 @Composable
 fun DataLogCard(core: Core) {
     val p by core.settings.flow.collectAsStateWithLifecycle(); val files by core.dao.logFiles().collectAsStateWithLifecycle(emptyList()); val bad by core.dataLog.problem.collectAsStateWithLifecycle()
-    Card { Text("Data log", color = Ink); Text("Records every sensor the vehicle offers, all the time. Each file holds all the readings from the past " + (if (p.dataLog > 0) "${p.dataLog} minute" + (if (p.dataLog > 1) "s" else "") else "1, 5 or 10 minutes") + ".", color = Ink2, fontSize = 13.sp)
+    Card { Text("Data log", color = Ink); Text("Records the standard OBD2 sensors CLUNK can read from this vehicle, plus any custom or hidden ones you have added. A vehicle may have more that it does not share this way. Each file holds the readings from the past " + (if (p.dataLog > 0) "${p.dataLog} minute" + (if (p.dataLog > 1) "s" else "") else "1, 5 or 10 minutes") + ".", color = Ink2, fontSize = 13.sp)
         val opts = listOf(0 to "Off", 1 to "1 min", 5 to "5 min", 10 to "10 min")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { opts.forEachIndexed { i, (n, t) -> SegmentedButton(p.dataLog == n, { core.setDataLog(n) }, SegmentedButtonDefaults.itemShape(i, opts.size), icon = {}) { Text(t) } } }
         Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this device.", color = Ink2, fontSize = 13.sp)

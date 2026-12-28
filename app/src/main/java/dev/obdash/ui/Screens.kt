@@ -126,7 +126,7 @@ fun SensorsScreen(core: Core, custom: () -> Unit, back: () -> Unit) {
     // Reading everything at once shows what each sensor returns; it slows each one down, so only while this screen is open.
     LaunchedEffect(all.size) { core.engine.show("phone", all.map { it.key }.toSet()) }
     Titled("Sensors", back) {
-        Text(if (i == null) "Not connected yet, so this lists every sensor the app knows." else "${all.size} readings available from this vehicle. Checked ones are saved in recordings." + (if (prefs.dataLog > 0) " The data log is on, so all of them are." else ""), color = Ink2)
+        Text(if (i == null) "Not connected yet, so this lists every sensor the app knows." else "${all.size} readings CLUNK can get from this vehicle. Checked ones are saved in recordings." + (if (prefs.dataLog > 0) " The data log is on, so all of them are." else ""), color = Ink2)
         TextButton(custom) { Text("Custom sensors") }
         LazyColumn { items(all, { it.key }) { s ->
             val v = now.let { core.engine.live.series(s.key) }; val last = v?.lastValue(); val always = s.isGps || prefs.dataLog > 0; val on = always || s.key in prefs.logged
