@@ -156,6 +156,17 @@ class ExtrasTest {
         val s = VehicleStore(ctx, "test"); s.update(1) { v }; assertTrue(s.saved); assertEquals(listOf(v), VehicleStore(ctx, "test").flow.value); assertEquals(2, s.add("Van")); s.remove(1); assertEquals(listOf("Van"), VehicleStore(ctx, "test").flow.value.map { it.name })
         assertTrue(File("src/main/res/xml/extraction.xml").readText().substringBefore("</cloud-backup>").contains("vehicle.xml"))
     }
+    @Test fun recallsAreListedToCheckNeverAsCertain() {
+        fun row(c: String, park: Boolean = false, d: String = "24/05/2016") = """{"NHTSACampaignNumber":"$c","parkIt":$park,"parkOutSide":false,"ReportReceivedDate":"$d","Component":"AIR BAGS:FRONTAL","Summary":"s","Consequence":"a\r\n b","Remedy":"free"}"""
+        fun body(vararg r: String) = """{"Count":${r.size},"results":[${r.joinToString(",")}]}"""
+        val car = VinLookup.read("x", """{"Results":[{"Make":"DODGE","Model":"Ram","Series":"DR (1500)","ModelYear":"2007"}]}""")!!; assertEquals(Model("DODGE", listOf("Ram 1500", "Ram"), "2007"), car.model); assertNull(car.recalls)
+        assertEquals(listOf("F-150"), VinLookup.read("x", """{"Results":[{"Make":"FORD","Model":"F-150","ModelYear":"2015"}]}""")!!.model!!.names)
+        val asked = mutableListOf<String>(); val l = Recalls.find(car.model!!) { u -> asked += u; if ("1500" in u) 200 to body(row("15V313000", d = "01/02/2017"), row("16V352000", true), row("07E104000")) else 200 to body(row("15V313000"), row("07V413000", d = "02/09/2007")) }!!
+        assertEquals("worst first, no parts sold separately, none twice", listOf("16V352000", "15V313000", "07V413000"), l.map { it.campaign }); assertEquals("2016-05-24", l[0].date); assertEquals("a b", l[0].problem); assertTrue(l[0].doNotDrive)
+        assertTrue(asked[0], asked[0].endsWith("make=DODGE&model=Ram%201500&modelYear=2007"))
+        assertNull("an unknown name is not a clean bill", Recalls.find(car.model!!) { 400 to "" }); assertEquals(emptyList<Recall>(), Recalls.find(car.model!!) { 200 to body() }); assertTrue(runCatching { Recalls.find(car.model!!) { 503 to "" } }.exceptionOrNull() is java.io.IOException)
+        val s = VehicleStore(ctx, "recalls"); s.update(1) { car.copy(recalls = l, settled = setOf("16V352000")) }; assertEquals(2, VehicleStore(ctx, "recalls").get(1)!!.openRecalls.size)
+    }
     @Test fun uploadCountsOnlyARealSuccess() {
         for ((code, ok) in listOf("200 OK" to true, "500 Oops" to false, "302 Found" to false)) ServerSocket(0).use { s -> val got = StringBuilder()
             val th = Thread { s.accept().use { k -> val i = k.getInputStream(); while (!got.endsWith("a,b\n1,2\n")) { val c = i.read(); if (c < 0) break; got.append(c.toChar()) }; k.getOutputStream().write("HTTP/1.1 $code\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) } }.apply { start() }

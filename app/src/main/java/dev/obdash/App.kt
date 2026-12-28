@@ -187,6 +187,9 @@ class Core(private val app: Application) {
         if (settings.now.adapter != null) { connect(); ensureRunning() }
     }
     suspend fun addVehicle(name: String) { val id = vehicles.add(name); startingPage(id); settings.newVehicle(id); switchVehicle(id) }
+    /** Asks NHTSA which recalls it lists for this model, and leaves them with the vehicle. Only ever started by the person. The service is slow, so it carries on if they leave the page. */
+    suspend fun checkRecalls(id: Long, m: dev.obdash.data.Model) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { val l = dev.obdash.data.Recalls.find(m)
+        vehicles.update(id) { if (it.model == m) it.copy(recalls = l, checked = System.currentTimeMillis()) else it } }
     /** Deletes a vehicle with its dashboards. Recordings are kept. The last one cannot be deleted. */
     suspend fun deleteVehicle(id: Long) {
         val other = vehicles.flow.value.firstOrNull { it.id != id } ?: return

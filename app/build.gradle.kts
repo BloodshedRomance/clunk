@@ -29,7 +29,7 @@ android {
         } }
     }
     buildTypes { release { signingConfig = signingConfigs.findByName("release") } }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     lint { abortOnError = true; checkReleaseBuilds = false }
