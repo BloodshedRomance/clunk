@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="112" alt="CLUNK logo: an orange engine with a piston, knocking">
+
 # CLUNK
 
 Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
