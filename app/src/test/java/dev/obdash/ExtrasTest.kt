@@ -143,6 +143,19 @@ class ExtrasTest {
         for (byUser in listOf(true, false)) { val r = rec(); r.logEvery = 1; repeat(6) { now += 1000; r.put("010C", 700.0) }; assertNotNull(r.current.value); r.stop(byUser); repeat(6) { now += 1000; r.put("010C", 700.0) }
             assertEquals(!byUser, r.current.value != null); r.stop() }
     }
+    @Test fun readsAVinOnNewAndOldVehicles() = runTest {
+        val clock = { testScheduler.currentTime }
+        for (p in "6135") { val sim = SimAdapter(clock, protocol = p); val e = Engine(backgroundScope, clock); e.start { sim }; advanceTimeBy(5000); assertEquals("$p", "1M8GDM9AXKP042788", e.readVin()); sim.vin = ""; assertNull(e.readVin()); assertTrue(e.link.value is Link.Connected); e.stop() }
+    }
+    @Test fun vinRules() {
+        assertNull(Vin.problem("1M8GDM9AXKP042788")); for (b in listOf("1M8GDM9AXKP04278", "1M8GDM9AXKP042789", "1M8GDM9AXKPO42788", "")) assertNotNull(b, Vin.problem(b))
+        assertEquals(1989, Vin.year("1M8GDM9AXKP042788")); assertEquals("1D7", "2007 Dodge", Vin.summary("1D7HA18N07J000000")); assertNull("not standardized outside North America", Vin.year("WBA00000000000000")); assertEquals("1M8GDM9AXKP042788", Vin.clean(" 1m8gdm9a-xkp042788 "))
+        val body = """{"Results":[{"Make":"DODGE","Model":"Ram","Series":"1500","ModelYear":"2007","DisplacementL":"4.7","EngineCylinders":"8","EngineConfiguration":"V-Shaped","FuelTypePrimary":"Gasoline","FuelTypeSecondary":"","BodyClass":"Pickup"}]}"""
+        val v = VinLookup.read("1M8GDM9AXKP042788", body)!!; assertEquals("2007 Dodge Ram 1500 4.7L", v.name); assertEquals("V8, Gasoline, Pickup", v.details)
+        assertNull(VinLookup.read("x", """{"Results":[{"Make":""}]}""")); assertNull(VinLookup.read("x", """{"Results":[]}"""))
+        val s = VehicleStore(ctx); s.set(v); assertEquals(v, VehicleStore(ctx).flow.value); s.forget(); assertEquals("", VehicleStore(ctx).flow.value.vin)
+        assertTrue(File("src/main/res/xml/extraction.xml").readText().substringBefore("</cloud-backup>").contains("vehicle.xml"))
+    }
     @Test fun uploadCountsOnlyARealSuccess() {
         for ((code, ok) in listOf("200 OK" to true, "500 Oops" to false, "302 Found" to false)) ServerSocket(0).use { s -> val got = StringBuilder()
             val th = Thread { s.accept().use { k -> val i = k.getInputStream(); while (!got.endsWith("a,b\n1,2\n")) { val c = i.read(); if (c < 0) break; got.append(c.toChar()) }; k.getOutputStream().write("HTTP/1.1 $code\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) } }.apply { start() }

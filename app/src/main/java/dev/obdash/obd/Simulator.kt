@@ -64,6 +64,7 @@ class SimAdapter(
         c == "04" -> { cleared = true; frame("7E8", intArrayOf(0x44)) }
         c.startsWith("06") && protocol in "6789" -> monitor(c.substring(2, 4).toInt(16))
         c == "221234" -> frame("7E8", intArrayOf(0x62, 0x12, 0x34, 0x01, 0x90))
+        c == "0902" -> vin()
         c.startsWith("02") -> freeze(c.substring(2, 4).toInt(16))
         else -> "?"
     }
@@ -85,6 +86,14 @@ class SimAdapter(
     @Volatile var freezesAbove = 99; private var frozen = false
     @Volatile var cleared = false
     @Volatile var engineOff = false
+    /** A made-up but well-formed VIN; empty for a vehicle that does not report one. */
+    @Volatile var vin = "1M8GDM9AXKP042788"
+    private fun vin(): String {
+        if (vin.isEmpty()) return "NO DATA"
+        val b = vin.map { it.code }
+        if (protocol in "6789") return frame("7E8", intArrayOf(0x49, 2, 1) + b)
+        return (listOf(0, 0, 0) + b).chunked(4).mapIndexed { i, x -> frame("", intArrayOf(0x49, 2, i + 1) + x) }.joinToString("\r")
+    }
     private fun monitor(m: Int): String {
         val mids = listOf(0x20, 0x21, 0x22, 0x40, 0x60, 0x80, 0xA0, 0xA1) + (0xA2..0xA9)
         fun t(tid: Int, v: Int, max: Int) = intArrayOf(m, tid, 0x24, v shr 8, v and 255, 0, 0, max shr 8, max and 255)

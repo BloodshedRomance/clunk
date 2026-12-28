@@ -30,7 +30,7 @@ class NotAnElm(message: String) : IOException(message)
  */
 object ReadOnly {
     private val at = Regex("AT(Z|E0|L0|S0|H1|AT1|CAF1|I|DPN|RV|SPA?[0-9A-C]|SH7(DF|E[0-7]))")
-    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}")
+    private val obd = Regex("01([0-9A-F]{2}){1,6}1?|02[0-9A-F]{4}|03|07|0A|06[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|0902")
     fun allows(cmd: String) = at.matches(cmd) || obd.matches(cmd)
 }
 
@@ -209,6 +209,18 @@ class Elm327(private val t: Transport) {
         val out = mutableListOf<Pair<Sensor, Double>>()
         for ((pid, ss) in cat.groupBy { it.pid!! }) { val d = freeze(pid, ecu, info) ?: continue; ss.forEach { s -> s.decode(d)?.let { out += s to it } } }
         return out
+    }
+
+    /** The vehicle's VIN, or null if it does not report one. Newer vehicles send it whole, older ones four characters at a time. */
+    suspend fun readVin(info: AdapterInfo): String? {
+        val r = Parser.parse(command("0902", 8000), info.protocol, "0902") as? Reply.Data ?: return null
+        for ((_, ms) in r.messages.filter { it.bytes.size > 3 && it.bytes[1] == 2 }.groupBy { it.ecu }.toSortedMap()) {
+            val parts = if (info.isCan) ms.take(1) else ms.distinctBy { it.bytes[2] }.sortedBy { it.bytes[2] }
+            if (!info.isCan && parts.map { it.bytes[2] } != (1..5).toList()) continue
+            val s = parts.flatMap { it.bytes.drop(3) }.filter { it in 0x30..0x5A }.joinToString("") { it.toChar().toString() }
+            if (s.length == 17) return s
+        }
+        return null
     }
 
     /** One vehicle-specific value, or null. Leaves the adapter addressing everyone again, whatever happens. */

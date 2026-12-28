@@ -77,6 +77,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     }
     suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, System.currentTimeMillis()) }
     suspend fun health(): Health = onLink("health check") { e, i -> e.health(i) }
+    suspend fun readVin(): String? = onLink<List<String>>("VIN request") { e, i -> listOfNotNull(e.readVin(i)) }.firstOrNull()
     /** Null when cleared, otherwise why not. */
     suspend fun clearCodes(): String? = onLink<List<String>>("request") { e, i -> listOfNotNull(e.clearCodes(i)) }.firstOrNull()
 
