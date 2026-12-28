@@ -153,7 +153,7 @@ class ExtrasTest {
         val body = """{"Results":[{"Make":"DODGE","Model":"Ram","Series":"1500","ModelYear":"2007","DisplacementL":"4.7","EngineCylinders":"8","EngineConfiguration":"V-Shaped","FuelTypePrimary":"Gasoline","FuelTypeSecondary":"","BodyClass":"Pickup"}]}"""
         val v = VinLookup.read("1M8GDM9AXKP042788", body)!!; assertEquals("2007 Dodge Ram 1500 4.7L", v.name); assertEquals("V8, Gasoline, Pickup", v.details)
         assertNull(VinLookup.read("x", """{"Results":[{"Make":""}]}""")); assertNull(VinLookup.read("x", """{"Results":[]}"""))
-        val s = VehicleStore(ctx); s.update(1) { v }; assertTrue(s.saved); assertEquals(listOf(v), VehicleStore(ctx).flow.value); assertEquals(2, s.add("Van")); s.remove(1); assertEquals(listOf("Van"), VehicleStore(ctx).flow.value.map { it.name })
+        val s = VehicleStore(ctx, "test"); s.update(1) { v }; assertTrue(s.saved); assertEquals(listOf(v), VehicleStore(ctx, "test").flow.value); assertEquals(2, s.add("Van")); s.remove(1); assertEquals(listOf("Van"), VehicleStore(ctx, "test").flow.value.map { it.name })
         assertTrue(File("src/main/res/xml/extraction.xml").readText().substringBefore("</cloud-backup>").contains("vehicle.xml"))
     }
     @Test fun uploadCountsOnlyARealSuccess() {

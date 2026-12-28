@@ -48,8 +48,8 @@ object Vin {
 @Serializable data class Vehicle(val vin: String = "", val name: String = "", val details: String? = null, val id: Long = 1)
 
 /** Kept in a file of its own, which Android's cloud backup is told to leave out. Never part of logs, exports or uploads. */
-class VehicleStore(c: Context) {
-    private val p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+class VehicleStore(c: Context, file: String = FILE) {
+    private val p = c.getSharedPreferences(file, Context.MODE_PRIVATE)
     private val f = MutableStateFlow(runCatching { json.decodeFromString<List<Vehicle>>(p.getString("list", null)!!) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(Vehicle()))
     val flow: StateFlow<List<Vehicle>> = f
     /** Whether anything was ever saved here; false on a new install and right after updating from a version without vehicles. */
