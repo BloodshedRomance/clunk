@@ -60,8 +60,10 @@ class Elm327(private val t: Transport) {
     private val buf = StringBuilder()
     var protocol: Char = '0'; private set
     var adapterId = ""; private set
-    private var multiOk = true
     private var multiFails = 0
+    /** Single requests still to make before batches are tried again, and how many the next failure costs. */
+    private var singlesLeft = 0
+    private var penalty = FIRST_PENALTY
     private var suffixOk = true
 
     suspend fun command(cmd: String, timeoutMs: Long = 4000): String {
@@ -135,7 +137,7 @@ class Elm327(private val t: Transport) {
     suspend fun batteryVolts(): Double? =
         Regex("([0-9]{1,2}\\.[0-9])V?").find(command("ATRV"))?.groupValues?.get(1)?.toDoubleOrNull()
 
-    fun maxBatch(info: AdapterInfo) = if (info.isCan && multiOk) 6 else 1
+    fun maxBatch(info: AdapterInfo) = if (info.isCan && singlesLeft == 0) 6 else 1
 
     /** Reads PIDs. Missing ones are simply absent from the map. */
     suspend fun read(pids: List<Int>, info: AdapterInfo): Pair<Map<Int, IntArray>, Reply> {
@@ -148,9 +150,16 @@ class Elm327(private val t: Transport) {
         if (reply is Reply.Data) for (m in reply.messages) for ((p, d) in Parser.pids(m))
             if (p in pids && info.ecuFor(p) == m.ecu) out[p] = d
         if (suffix.isNotEmpty() && (reply is Reply.Rejected || reply is Reply.Garbled)) suffixOk = false
-        if (pids.size > 1) { if (out.size < pids.size) { if (++multiFails >= 2) multiOk = false } else multiFails = 0 }
+        // Two bad batches in a row may be an adapter that cannot do them, or just a hiccup. So go one at a time for a while
+        // and try again, waiting longer each time it keeps failing.
+        if (pids.size > 1) {
+            if (out.size == pids.size) { multiFails = 0; penalty = FIRST_PENALTY }
+            else if (++multiFails >= 2) { multiFails = 0; singlesLeft = penalty; penalty = minOf(penalty * 2, MAX_PENALTY) }
+        } else if (singlesLeft > 0) singlesLeft--
         return out to reply
     }
+
+    private companion object { const val FIRST_PENALTY = 30; const val MAX_PENALTY = 960 }
 
     suspend fun scanCodes(info: AdapterInfo, now: Long): CodeScan {
         val codes = mutableListOf<Dtc>(); val un = linkedMapOf<DtcKind, String>()

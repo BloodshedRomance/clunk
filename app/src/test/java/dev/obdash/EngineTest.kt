@@ -36,6 +36,17 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(8000)
         for (k in ram) assertTrue(k, r.samples(k).isNotEmpty())
     }
+    @Test fun goesBackToBatchesAfterAHiccup() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+        fun batches(from: Int) = r.sim.sent.drop(from).count { it.startsWith("01") && it.length > 5 }
+        var bad = 2; r.sim.override = { if (it.startsWith("01") && it.length > 5 && bad > 0) { bad--; "NO DATA" } else null }; advanceTimeBy(1000)
+        assertEquals(0, bad); var n = r.sim.sent.size; advanceTimeBy(1000); assertEquals("one at a time at first", 0, batches(n))
+        advanceTimeBy(8000); n = r.sim.sent.size; advanceTimeBy(3000); assertTrue("then batches again", batches(n) > 10); assertTrue(r.ev.none { it is EngineEvent.Down })
+    }
+    @Test fun anAdapterWithoutBatchesIsRarelyAskedForThem() = runTest {
+        val r = Rig(this) { SimAdapter(it, multi = false) }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(60_000); val n = r.sim.sent.size; advanceTimeBy(120_000)
+        val s = r.sim.sent.drop(n).filter { it.startsWith("01") }; assertTrue("${s.count { it.length > 5 }} of ${s.size}", s.count { it.length > 5 } <= 8); assertTrue(r.ev.none { it is EngineEvent.Down })
+    }
     @Test fun believesTheEngineComputer() = runTest {
         val r = Rig(this) { SimAdapter(it, twoModules = true) }; r.e.show("p", setOf("010C")); r.e.start { r.sim }; advanceTimeBy(4000)
         assertTrue(r.samples("010C").isNotEmpty()); assertTrue(r.samples("010C").all { it.value < 5000 })
