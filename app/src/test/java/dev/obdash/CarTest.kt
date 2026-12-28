@@ -60,22 +60,22 @@ class CarTest {
         fun grid() = screen.onGetTemplate() as? androidx.car.app.model.GridTemplate
         fun items() = grid()?.singleList?.items.orEmpty().map { it as androidx.car.app.model.GridItem }
         pump { core.engine.live.series("010D")?.lastValue() != null && core.engine.live.series("0105")?.lastValue() != null && items().isNotEmpty() }
-        assertTrue("the car's limit is kept", items().size in 1..6); assertTrue(items().all { it.image != null && !it.title.toString().isBlank() })
+        assertTrue("the car's limit is kept", items().size in 1..6); assertTrue(items().all { it.image != null && it.title == null })
         Thread.sleep(1500); File("build/car").mkdirs()
         items().forEachIndexed { i, t -> val b = (t.image!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap
             FileOutputStream("build/car/tile-$i.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         assertEquals("large tiles where the car has them", androidx.car.app.model.GridTemplate.ITEM_SIZE_LARGE, grid()!!.itemSize)
-        level(1); assertNotNull("an older car", grid()); level(8)
+        level(1); assertTrue("an older car", items().all { !it.title.toString().isBlank() }); level(8)
         val first = grid()!!.title.toString()
         fun next() = grid()!!.actionStrip!!.actions[1].onClickDelegate!!.sendClick(object : androidx.car.app.OnDoneCallback {})
         next(); pump { grid()?.title.toString() != first }; assertNotEquals(first, grid()!!.title.toString())
         ctl.moveToState(Lifecycle.State.DESTROYED); core.setDemo(false)
     }
 
-    @Test fun chartsBecomeOneTilePerSensor() {
+    @Test fun everySensorGetsOneTile() {
         val c = dev.obdash.data.Presets.HIDDEN; fun w(k: dev.obdash.data.Kind, vararg s: String) = dev.obdash.data.Widget(1, k, s.toList(), c, c)
         val t = dev.obdash.car.tiles(listOf(w(dev.obdash.data.Kind.TABLE, "0106", "0108"), w(dev.obdash.data.Kind.GAUGE, "010D", "010C"), w(dev.obdash.data.Kind.CHART, "010C", "0106")))
-        assertEquals(listOf(listOf("010D", "010C"), listOf("0106"), listOf("0108")), t.map { it.sensors })
+        assertEquals(listOf("010D", "010C", "0106", "0108"), t.map { it.sensors.single() })
     }
 
     @Test fun theDialsFillTheScreen() {

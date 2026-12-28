@@ -41,11 +41,12 @@ import kotlinx.coroutines.launch
 /** The car screen for the public version: the saved dashboards in Google's own grid, each reading a tile with its dial. */
 class TileCarService : ClunkCarService({ c -> c.getCarService(ScreenManager::class.java).push(PagesScreen(c)); TileScreen(c) })
 
-/** A page's readings as tiles. A chart or table becomes one tile per sensor, and nothing is shown twice. */
+/** A page's readings as tiles, one sensor each: the dials and numbers first, then what its charts and tables add. Nothing is shown twice. */
 internal fun tiles(ws: List<Widget>): List<Widget> {
-    val dials = ws.filter { it.kind == Kind.GAUGE || it.kind == Kind.DIGITAL }; val seen = dials.flatMap { it.sensors }.toMutableSet()
-    return dials + ws.filter { it.kind == Kind.CHART || it.kind == Kind.TABLE }.flatMap { w ->
-        w.sensors.filter(seen::add).map { Widget(w.id, Kind.DIGITAL, listOf(it), w.portrait, w.landscape) } }
+    val seen = mutableSetOf<String>(); val (dials, lists) = ws.partition { it.kind == Kind.GAUGE || it.kind == Kind.DIGITAL }
+    // A dial's range, limits, unit and name belong to its first sensor.
+    return (dials + lists).flatMap { w -> w.sensors.filter(seen::add).map { s ->
+        if (w in dials && s == w.sensors[0]) w.copy(sensors = listOf(s)) else Widget(w.id, Kind.GAUGE, listOf(s), w.portrait, w.landscape) } }
 }
 
 /** Every dashboard, one step back from the tiles. */
@@ -119,11 +120,10 @@ class TileScreen(c: CarContext, private var id: Long? = null) : Screen(c), Defau
     }
 
     private fun tile(w: Widget, f: Frame): GridItem {
-        val ss = w.sensors.mapNotNull(f.catalog::get); val r = Renderer(SIZE / 150f, names = false)
-        val b = picture(w, f)
-        return GridItem.Builder().setTitle(ss.firstOrNull()?.let { r.label(w, it) } ?: "Not available")
-            .setImage(CarIcon.Builder(IconCompat.createWithBitmap(b)).build(), GridItem.IMAGE_TYPE_LARGE)
-            .apply { ss.firstOrNull()?.let { s -> if (r.reading(w, s, f) == null) r.note(s, f)?.let(::setText) } }.build()
+        val i = GridItem.Builder().setImage(CarIcon.Builder(IconCompat.createWithBitmap(picture(w, f))).build(), GridItem.IMAGE_TYPE_LARGE)
+        // The dial says its own name. Older car software needs one under the tile as well.
+        if (carContext.carAppApiLevel < 8) i.setTitle(w.sensors.firstNotNullOfOrNull(f.catalog::get)?.let { Renderer(1f).label(w, it) } ?: "Not available")
+        return i.build()
     }
 
     /** Numbers get a dial too: a tile is square, and a dial says more in it than a number alone. */
@@ -133,5 +133,5 @@ class TileScreen(c: CarContext, private var id: Long? = null) : Screen(c), Defau
     private fun button(icon: Int, tint: CarColor = CarColor.DEFAULT, tap: () -> Unit) = Action.Builder()
         .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).setTint(tint).build()).setOnClickListener { tap() }.build()
 
-    private companion object { const val SIZE = 320; const val EVERY = 500L }
+    private companion object { const val SIZE = 320; const val EVERY = 250L }
 }

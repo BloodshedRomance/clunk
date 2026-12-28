@@ -124,7 +124,7 @@ class Marks(val all: List<Mark>, val thousands: Boolean) {
 }
 
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
-class Renderer(private val dp: Float, /** Off where something else, like a car tile, already says the name. */ private val names: Boolean = true) {
+class Renderer(private val dp: Float, /** Off puts the name inside the dial instead of above it, for the small square tiles in the car. */ private val names: Boolean = true) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); fontFeatureSettings = "tnum" }
     /** For the big numbers: narrow, so they can be larger. */
@@ -187,7 +187,7 @@ class Renderer(private val dp: Float, /** Off where something else, like a car t
     private fun digital(c: Canvas, r: RectF, w: Widget, s: Sensor, f: Frame) {
         val sh = shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value)
         val hs = (r.height() * .19f).coerceIn(11 * dp, 18 * dp)
-        header(c, r, w, s, sh, warn, hs, names)
+        header(c, r, w, s, sh, warn, hs)
         val cy = r.top + 8 * dp + hs + (r.height() - 8 * dp - hs) / 2
         if (sh.value == null) {
             fit(c, "—", r.centerX(), cy, r.width(), r.height() * .3f, Colors.INK2, Paint.Align.CENTER)
@@ -221,7 +221,7 @@ class Renderer(private val dp: Float, /** Off where something else, like a car t
             modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + head + rad, rad)); if (warn) border(c, r); return
         }
         // A bar has its name right beside the number instead.
-        header(c, r, w, s, sh, warn, hs, !wide && names)
+        header(c, r, w, s, sh, warn, hs, !wide)
         val top = r.top + 12 * dp + hs; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 28 * dp) / 2, h / 1.72f)
         val d = Dial(c, w, s, sh, warn, hs, r.centerX(), top + rad + (h - rad * 1.72f) / 2, rad)
         if (GaugeStyle.now == GaugeStyle.CLASSIC) classic(d) else bar(d, r, r.top + 8 * dp)
@@ -292,6 +292,7 @@ class Renderer(private val dp: Float, /** Off where something else, like a car t
             ray(a, out - th * 1.3f, rad + line, line * 2.4f, ink)
         }
         val base = if (big) number(rad * .52f, rad * 1.04f, null) else number(rad * .66f, (out - th * 1.35f) * 1.72f, cy + rad * .17f)
+        if (!names) fit(c, name(w, s), cx, cy - rad * .42f, rad * 1.1f, rad * .21f, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
         if (sh.value == null) fit(c, sh.note!!, cx, base + rad * .24f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER)
         else if (sh.stale) fit(c, "$u · ${sh.note}", cx, base + rad * .24f, rad * 1.2f, maxOf(rad * .16f, 9 * dp), Colors.WARN, Paint.Align.CENTER) else fit(c, u, cx, base + rad * .24f, rad * .8f, rad * if (big) .16f else .2f, Colors.INK2, Paint.Align.CENTER)
     }
