@@ -1,12 +1,12 @@
 <img src="docs/logo.png" width="112" alt="CLUNK logo: an orange engine with a piston, knocking">
 
-# CLUNK
+# CLUNK: a free, open source OBD2 app for Android
 
 Codes, Logs & Useful Numbers, Kindly. Also known as the OBD app that doesn't suck.
 
 ![Dashboard, graphs, trouble codes and units, shown with demo data](docs/screenshots.png)
 
-An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters. Free, no ads, no accounts, works offline.
+CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into a live car dashboard, OBD-II data logger and check engine code reader. No ads, no accounts, works offline.
 
 **Status: alpha.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. No other vehicle has been tried yet, so expect some rough edges. Built with [Claude Code](https://claude.com/claude-code).
 
@@ -25,7 +25,7 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 
 ![Graphs with the phone sideways, and fuel trim maps by engine speed and load, shown with demo data](docs/graphs.png)
 
-## Install
+## Install the OBD2 app
 Needs Android 12 or newer and an ELM327 adapter (classic Bluetooth or LE). Download the APK from [Releases](https://github.com/BloodshedRomance/clunk/releases), pair the adapter in Bluetooth settings, then pick it in the app. The APK is a debug build.
 
 ## Safety
