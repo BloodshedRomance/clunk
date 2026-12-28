@@ -20,6 +20,7 @@ import dev.obdash.data.DataLog
 import dev.obdash.data.DownloadsSink
 import dev.obdash.data.RunRow
 import dev.obdash.data.Upload
+import dev.obdash.data.Vin
 import dev.obdash.data.VehicleStore
 import dev.obdash.obd.Alarms
 import dev.obdash.obd.DtcKind
@@ -86,11 +87,14 @@ class Core(private val app: Application) {
     private val lock = Mutex()
     private var idleSince = 0L
 
+    val finder = dev.obdash.obd.Finder(engine, clock)
+    private var finding: kotlinx.coroutines.Job? = null
+    private val _offer = kotlinx.coroutines.flow.MutableStateFlow<Offer?>(null); val offer: kotlinx.coroutines.flow.StateFlow<Offer?> = _offer
     private val firstRun = !vehicles.saved
     init {
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
-        dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
+        loadSearch(); dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
             val v = settings.now.vehicle; val had = dao.dashboardsNow(v)
@@ -137,18 +141,48 @@ class Core(private val app: Application) {
             for (d in dao.dashboardsNow(v)) { val had = d.parsed()
                 val w = if (had == old) Presets.fit(had, i.supported, catalog(), true) else Presets.starters.firstOrNull { Presets.page(it, null, Sensors.catalog()) == had }?.let { Presets.page(it, i.supported, catalog()) } ?: continue
                 if (w.isNotEmpty() && w != had) dao.save(Dashboard.of(d.name, d.position, w, d.id, v)) } }
-        if (settings.now.byVin && vehicles.flow.value.size > 1) scope.launch {
-            val vin = try { engine.readVin() } catch (e: java.io.IOException) { null } ?: return@launch
+        val switch = settings.now.byVin && vehicles.flow.value.size > 1; val offer = !_demo.value && !settings.offered
+        if (switch || offer) scope.launch {
+            val vin = if (!switch && settings.kind != null) null else try { engine.readVin() } catch (e: java.io.IOException) { return@launch }
+            if (offer && settings.now.vehicle == v) { if (settings.kind == null) settings.kind = Vin.kind(vin); if (!(switch && vehicles.flow.value.any { it.vin == vin && it.id != v })) _offer.value = Offer(v, Vin.about(settings.kind!!), known().size) }
+            if (!switch || vin == null) return@launch
             vehicles.flow.value.firstOrNull { it.vin == vin }?.let { if (!editing && settings.now.vehicle == v && it.id != v) switchVehicle(it.id) }
         }
     }
+
+    /** Shown once per vehicle: CLUNK can look for more sensors, or already has [known] for this kind of vehicle. */
+    data class Offer(val vehicle: Long, val about: String?, val known: Int)
+    fun offerSeen() { settings.offered = true; _offer.value = null }
+
+    /** The demo's search is never saved, and never shown for a real vehicle. */
+    private fun loadSearch() { finding?.cancel(); finder.load(if (_demo.value) dev.obdash.obd.Search() else settings.search) }
+    private fun find(f: suspend ((dev.obdash.obd.Search) -> Unit) -> Unit) {
+        if (finding?.isActive == true) return
+        val demo = _demo.value; val v = settings.now.vehicle
+        finding = scope.launch { f { s -> if (!demo && settings.now.vehicle == v) settings.search = s } }
+    }
+    fun startSearch() { if (!_demo.value) offerSeen(); find { save ->
+        val kind = if (_demo.value) "" else try { Vin.kind(engine.readVin()) } catch (e: java.io.IOException) { finder.say("Connect to the vehicle first."); return@find }
+        val had = finder.state.value.search.kind
+        if (kind.isNotEmpty() && had.isNotEmpty() && kind != had) { finder.say("This is a different kind of vehicle than the one searched before. Add it under Vehicles to keep them apart."); return@find }
+        if (kind.isNotEmpty()) settings.kind = kind
+        finder.search(kind, _demo.value, save) } }
+    fun recheckSearch() = find { finder.recheck(it) }
+    fun stopSearch() { finding?.cancel() }
+    /** Codes already worked out for this kind of vehicle, which come with the app, minus the ones added. */
+    fun known(): List<dev.obdash.obd.CustomSensor> { val k = settings.kind.orEmpty(); if (k.isEmpty() || _demo.value) return emptyList()
+        val t = try { app.assets.open("known/$k.csv").bufferedReader().use { it.readText() } } catch (e: java.io.IOException) { return emptyList() }
+        return dev.obdash.obd.CustomSensor.importTorque(t, 1).first.filter { n -> settings.now.custom.none { it.request == n.request && it.module == n.module && it.formula == n.formula } } }
+    /** Adds sensors to this vehicle, so they can go on dashboards and are saved by the data log. */
+    fun addCustom(l: List<dev.obdash.obd.CustomSensor>) { if (_demo.value) return; val had = settings.now.custom; val next = (had.maxOfOrNull { it.id } ?: 0) + 1
+        settings.custom(had + l.mapIndexed { i, s -> s.copy(id = next + i) }) }
 
     /** Tests put a simulated adapter here in place of Bluetooth. */
     @androidx.annotation.VisibleForTesting @Volatile var stand: dev.obdash.obd.Transport? = null
     private val moving = Mutex()
     suspend fun switchVehicle(id: Long): Unit = moving.withLock {
         if (id == settings.now.vehicle || vehicles.get(id) == null) return
-        recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle()
+        recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle(); _offer.value = null; loadSearch()
         if (dao.dashboardsNow(id).isEmpty()) { settings.fit = true; startingPage(id) }
         if (settings.now.adapter != null) { connect(); ensureRunning() }
     }
@@ -220,7 +254,7 @@ class Core(private val app: Application) {
     fun setDemo(on: Boolean) { scope.launch { restart(on) } }
     private suspend fun restart(demoOn: Boolean) {
         // Not the person stopping a trip: automatic recording may carry on with the new adapter.
-        recorder.stop(false); disconnect(); engine.live.clear(); _demo.value = demoOn
+        recorder.stop(false); disconnect(); engine.live.clear(); _demo.value = demoOn; loadSearch()
         if (demoOn || settings.now.adapter != null) { connect(); ensureRunning() }
     }
 
@@ -229,7 +263,7 @@ class Core(private val app: Application) {
     /** True while the background connection still has a reason to exist. Checked once a second by the service. */
     private fun stillNeeded(): Boolean {
         val now = clock()
-        val busy = users.value.isNotEmpty() || recorder.current.value != null || ((settings.now.autoLog || settings.now.dataLog > 0) && engine.link.value is Link.Connected && !_demo.value)
+        val busy = users.value.isNotEmpty() || finding?.isActive == true || recorder.current.value != null || ((settings.now.autoLog || settings.now.dataLog > 0) && engine.link.value is Link.Connected && !_demo.value)
         if (busy) { idleSince = now; return true }
         if (idleSince == 0L) idleSince = now
         // With automatic logging on, wait longer: the phone may be pocketed before the engine starts.

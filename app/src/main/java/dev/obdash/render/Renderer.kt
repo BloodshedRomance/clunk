@@ -106,7 +106,7 @@ class Renderer(private val dp: Float) {
     private val path = Path()
 
     companion object {
-        fun staleAfter(s: Sensor) = if (s.pace == Pace.SLOW) 7000L else 3000L
+        fun staleAfter(s: Sensor) = when (s.pace) { Pace.RARE -> 15_000L; Pace.SLOW -> 7000L; else -> 3000L }
         fun age(ms: Long): String { val s = ms / 1000; return if (s < 60) "${s}s ago" else if (s < 3600) "${s / 60}m ago" else "${s / 3600}h ago" }
     }
 

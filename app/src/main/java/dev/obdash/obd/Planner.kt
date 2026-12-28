@@ -17,7 +17,7 @@ class Planner<K : Comparable<K>> {
         val due = last[k]?.let { (now - it).toDouble() / maxOf(interval(pace(k)), backoff) } ?: 1e9
         // Fast signals are always overdue on a cheap adapter, so a slow one whose turn has come goes ahead of them.
         k to if (due >= 1 && due < 1e9 && pace(k) == Pace.SLOW) due + 1e6 else due
-    }.filter { it.second >= 0.6 }.sortedWith(compareByDescending<Pair<K, Double>> { it.second }.thenBy { it.first }).map { it.first }
+    }.filter { (k, d) -> d >= if (pace(k) == Pace.RARE) 1.0 else 0.6 }.sortedWith(compareByDescending<Pair<K, Double>> { it.second }.thenBy { it.first }).map { it.first }
 
     fun next(now: Long, visible: Set<K>, logged: Set<K>, pace: (K) -> Pace, max: Int): List<K> {
         val front = due(now, visible, pace); val back = due(now, logged - visible, pace)

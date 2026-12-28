@@ -26,7 +26,7 @@ data class Prefs(
 private val LEARNED = listOf("speed", "batchCap", "tune", "stats")
 private val ADAPTER = listOf("addr", "name", "radio", "addrType")
 /** Settings that belong to one vehicle. The one in use has them under these names, the others under "v2.addr" and so on. */
-private val PER_VEHICLE = ADAPTER + LEARNED + listOf("protocol", "dash", "logged", "custom", "fit")
+private val PER_VEHICLE = ADAPTER + LEARNED + listOf("protocol", "dash", "logged", "custom", "fit", "search", "kind", "offered")
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
 class Settings(c: Context) {
@@ -67,6 +67,12 @@ class Settings(c: Context) {
     fun byVin(b: Boolean) = put { putBoolean("byVin", b) }
     /** True until the starting page of a new vehicle has been matched to what that vehicle reports. */
     var fit get() = p.getBoolean("fit", false); set(b) = p.edit { putBoolean("fit", b) }
+    /** The hidden sensor search of this vehicle. Kept out of [Prefs] because it changes constantly. */
+    var search: dev.obdash.obd.Search get() = runCatching { json.decodeFromString<dev.obdash.obd.Search>(p.getString("search", null)!!) }.getOrDefault(dev.obdash.obd.Search()); set(s) = p.edit { putString("search", json.encodeToString(s)) }
+    /** What kind of vehicle this is, from its VIN: see Vin.kind. Null until it has been asked. */
+    var kind: String? get() = p.getString("kind", null); set(s) = p.edit { putString("kind", s) }
+    /** The search for hidden sensors is offered once per vehicle. */
+    var offered get() = p.getBoolean("offered", false); set(b) = p.edit { putBoolean("offered", b) }
     private fun android.content.SharedPreferences.Editor.copy(from: String, to: String) { when (val v = p.all[from]) { null -> remove(to); is String -> putString(to, v); is Int -> putInt(to, v); is Long -> putLong(to, v); is Boolean -> putBoolean(to, v)
         is Set<*> -> putStringSet(to, v.map { it as String }.toSet()); else -> error("Unexpected setting $from") } }
     /** Puts the current vehicle's settings away and takes out the other's. */

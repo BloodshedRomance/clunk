@@ -36,12 +36,17 @@ object Vin {
         val i = "ABCDEFGHJKLMNPRSTVWXY123456789".indexOf(v[9]); return if (i < 0) null else (if (v[6].isDigit()) 1980 else 2010) + i
     }
 
+    /** The characters that say what a vehicle is, without the ones that say which one: maker, model, engine and year. Blank if unusable. */
+    fun kind(v: String?) = if (v == null || problem(v) != null) "" else v.take(8) + v[9]
+
     private val makers = listOf("1B7" to "Dodge", "1B3" to "Dodge", "1D3" to "Dodge", "1D4" to "Dodge", "1D7" to "Dodge", "1D8" to "Dodge", "2B3" to "Dodge", "2D" to "Dodge", "3D" to "Dodge",
         "1C6" to "Ram", "3C6" to "Ram", "3C7" to "Ram", "1C4" to "Jeep", "1J" to "Jeep", "1C3" to "Chrysler", "2C3" to "Chrysler", "1F" to "Ford", "2F" to "Ford", "3F" to "Ford",
         "1G1" to "Chevrolet", "1GC" to "Chevrolet", "1GN" to "Chevrolet", "2G1" to "Chevrolet", "3GC" to "Chevrolet", "1GT" to "GMC", "1GK" to "GMC", "1G4" to "Buick", "1G6" to "Cadillac",
         "1H" to "Honda", "2H" to "Honda", "5FN" to "Honda", "JHM" to "Honda", "JT" to "Toyota", "2T" to "Toyota", "4T" to "Toyota", "5T" to "Toyota", "1N" to "Nissan", "JN" to "Nissan", "3N" to "Nissan",
         "JF" to "Subaru", "4S" to "Subaru", "JM" to "Mazda", "KM" to "Hyundai", "5NP" to "Hyundai", "KN" to "Kia", "WBA" to "BMW", "WA" to "Audi", "WV" to "Volkswagen", "3V" to "Volkswagen", "WD" to "Mercedes-Benz", "5YJ" to "Tesla")
     fun maker(v: String) = makers.firstOrNull { v.startsWith(it.first) }?.second
+    /** The same from [kind]. */
+    fun about(kind: String) = if (kind.length != 9) null else summary(kind.take(8) + "0" + kind[8] + "0000000")
     fun summary(v: String) = listOfNotNull(year(v)?.toString(), maker(v)).joinToString(" ").ifEmpty { null }
 }
 

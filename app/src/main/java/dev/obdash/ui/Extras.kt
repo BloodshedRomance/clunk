@@ -65,7 +65,7 @@ fun PerformanceScreen(core: Core, back: () -> Unit) {
 }
 
 @Composable
-fun CustomScreen(core: Core, back: () -> Unit) {
+fun CustomScreen(core: Core, find: () -> Unit, back: () -> Unit) {
     val p by core.settings.flow.collectAsStateWithLifecycle(); var edit by remember { mutableStateOf<CustomSensor?>(null) }; var note by remember { mutableStateOf<String?>(null) }
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val next = (p.custom.maxOfOrNull { it.id } ?: 0) + 1; val now by ticker(core, 500)
     LaunchedEffect(p.custom) { core.engine.show("phone", p.custom.map { it.key }.toSet()) }
@@ -76,8 +76,8 @@ fun CustomScreen(core: Core, back: () -> Unit) {
         core.settings.custom(p.custom + new); note = "Added ${new.size}." + (if (bad.isNotEmpty()) " Skipped ${bad.size}: ${bad.take(3).joinToString("; ")}" else "") } }
     edit?.let { CustomEditor(it, { edit = null }) { s -> core.settings.custom(p.custom.filter { it.id != s.id } + s); edit = null }; return }
     Titled("Custom sensors", back) { Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Ram-specific readings beyond the standard ones. Type them in, or import a Torque sensor list (CSV). Read requests only.", color = Ink2)
-        Row { TextButton({ edit = CustomSensor(next, "", "", "", "") }) { Text("Add") }; TextButton({ pick.launch(arrayOf("*/*")) }) { Text("Import list") } }
+        Text("Brand-specific readings beyond the standard ones. Type them in, or import a Torque sensor list (CSV). Read requests only.", color = Ink2)
+        Row { TextButton({ edit = CustomSensor(next, "", "", "", "") }) { Text("Add") }; TextButton({ pick.launch(arrayOf("*/*")) }) { Text("Import list") }; TextButton(find) { Text("Find hidden sensors") } }
         note?.let { Text(it, color = Ink) }
         p.custom.forEach { s -> val last = now.let { core.engine.live.series(s.key)?.lastValue() }
             Card(Modifier.clickable { edit = s }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(s.name, color = Ink); Text("${s.request}  ${s.formula}", color = Ink2, fontSize = 12.sp) }
