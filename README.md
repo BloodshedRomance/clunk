@@ -18,10 +18,13 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 ### Dashboards
 - **Five ready-made pages** (new), fitted to what your vehicle reports: Drive, Engine, Fuel, Temps, and Data for everything at once. Performance, O2 sensors and Ram 4.7L can be added from the menu.
 - **Numbers, gauges, charts and tables** (new gauges). Speed and engine speed share one dial, the fuel level has its own gauge, and the same sensor from both banks shares one chart and table.
-- **Make it yours:** hold to edit, then drag, resize or lock the tiles. Add and rename pages from the menu. Gauges come in two styles, Modern and Classic.
+- **Make it yours:** hold to edit, then drag, resize or lock the tiles. Add and rename pages from the menu.
+- **Two gauge styles:** Modern arcs or Classic needles, under Settings > Gauge style. The combined speed and engine speed dial looks the same in both.
 - **Honest readings:** old values are shown with their age, never as current.
 
 ![The Data page with the phone sideways, during the same drive](docs/data.gif)
+
+![Modern and Classic gauges side by side, showing the same drive](docs/gauge-styles.gif)
 
 ### Themes
 Ten color themes (new), on a dark, black or light background. Pick your own two colors with Custom.
