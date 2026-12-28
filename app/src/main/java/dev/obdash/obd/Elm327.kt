@@ -68,7 +68,7 @@ class Elm327(private val t: Transport) {
         return try { readPrompt(timeoutMs) } catch (e: TimeoutCancellationException) {
             // Stop whatever it is doing and swallow the late answer, so it cannot be taken for the next one.
             t.send("\r")
-            try { readPrompt(2500) } catch (e2: TimeoutCancellationException) { throw LinkLost("Adapter stopped answering", e2) }
+            try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw LinkLost("Adapter stopped answering", e2) }
             "STOPPED"
         }
     }

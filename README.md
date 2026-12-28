@@ -10,7 +10,7 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 
 ## What it does
 - Swipeable dashboards of numbers, gauges and charts. Hold to edit, drag, resize and lock.
-- Reconnects on its own after setup. Old readings are shown with their age, never as current.
+- Reconnects on its own after setup. Old readings are shown with their age, never as current. A connection counts as lost after about 10 seconds without a usable reply, so short hiccups do not end it.
 - Data log: every available sensor, saved as CSV every 1, 5 or 10 minutes.
 - Graphs: summary, fuel trim maps by rpm and load, any sensor against another, PDF.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.

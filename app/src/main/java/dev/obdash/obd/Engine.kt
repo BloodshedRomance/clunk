@@ -97,6 +97,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                     val lost = poll(elm, info)
                     up = false; down(lost)
                     _link.value = Link.NoVehicle(lost, elm.batteryVolts())
+                    elm.reset() // Reconnect from a clean start; if the adapter itself is stuck this fails and Bluetooth is reopened.
                 }
             } catch (e: CancellationException) { t?.close(); if (up) down("Stopped"); throw e
             } catch (e: BlockedException) { why = e.message!!; t?.close(); _link.value = Link.Blocked(why); kick.receive(); continue
@@ -117,7 +118,8 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     /** Polls until the vehicle goes quiet (returns why). Link failures come out as exceptions. */
     private suspend fun poll(elm: Elm327, info: AdapterInfo): String {
         var cat = Sensors.catalog(info.fourBanks); val byPid = cat.values.filter { it.pid != null }.groupBy { it.pid!! }
-        val planner = Planner<Int>(); val extra = Planner<String>(); var dead = 0
+        val planner = Planner<Int>(); val extra = Planner<String>()
+        var failingSince: Long? = null // When the current unbroken run of failed requests began.
         fun pids(keys: Collection<String>): Set<Int> = keys.asSequence().mapNotNull { cat[it] }
             .flatMap { s -> if (s.isDerived) s.inputs.asSequence().mapNotNull { cat[it]?.pid } else sequenceOf(s.pid) }.filterNotNull()
             .filter { it in info.supported }.toSet()
@@ -134,16 +136,22 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                 d?.let(s.decode)?.let { publish(Sample(s.key, it, s.unit, clock())) }
             }
             if (ask.isEmpty()) { delay(20); continue }
-            planner.asked(ask, clock())
+            val askedAt = clock(); planner.asked(ask, askedAt)
             val (got, reply) = elm.read(ask, info)
             val now = clock()
+            val alreadyFailing = failingSince != null
             if (got.isEmpty()) {
-                if (++dead >= 6 && reply !is Reply.Data) return "Vehicle stopped responding"
-                if (dead >= 40) return "Vehicle stopped responding"
-                if (reply is Reply.BusError) delay(200)
-            } else dead = 0
+                val since = failingSince ?: askedAt.also { failingSince = it }
+                if (now - since >= GIVE_UP_MS) {
+                    // The sensors on screen may just be ones this vehicle never answers, so ask for engine speed before giving up.
+                    if (0x0C in ask || 0x0C !in info.supported || elm.read(listOf(0x0C), info).first.isEmpty()) return "Vehicle stopped responding"
+                    failingSince = null
+                }
+                if (alreadyFailing || reply is Reply.BusError) delay(250)
+            } else failingSince = null
             // A failed batch says nothing about which PID was at fault, so only single requests count as misses.
-            if (ask.size == 1) planner.result(ask[0], got.isNotEmpty()) else got.keys.forEach { planner.result(it, true) }
+            // Nor does a request that fails while everything else does too.
+            if (ask.size == 1) { if (got.isNotEmpty() || !alreadyFailing) planner.result(ask[0], got.isNotEmpty()) } else got.keys.forEach { planner.result(it, true) }
             for ((pid, d) in got) for (s in byPid[pid].orEmpty()) s.decode(d)?.let { publish(Sample(s.key, it, s.unit, now)) }
             for (s in cat.values) if (s.isDerived && s.inputs.any { k -> cat[k]?.pid in got }) {
                 Sensors.derive(s.key) { k -> live.series(k)?.lastValue()?.takeIf { now - it.first < 3000 }?.second }
@@ -151,6 +159,8 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             }
         }
     }
+
+    companion object { /** How long every request must fail before the connection counts as lost. */ const val GIVE_UP_MS = 10_000L }
 
     private suspend fun publish(s: Sample) { live.add(s); _events.emit(EngineEvent.Reading(s)) }
 }

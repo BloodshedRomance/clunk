@@ -1,7 +1,13 @@
 package dev.obdash.ui
 
 import android.Manifest
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -20,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.Core
 import dev.obdash.data.DataLog
+import dev.obdash.data.DownloadsSink
 import dev.obdash.data.Upload
 import dev.obdash.obd.CustomSensor
 import dev.obdash.obd.PerformanceTimer
@@ -28,6 +35,7 @@ import dev.obdash.service.Gps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private fun sec(v: Double?) = v?.let { "%.2f s".format(it) } ?: "—"
 
@@ -99,7 +107,20 @@ fun DataLogCard(core: Core) {
         Text(if (p.dataLog > 0) "Starts when the engine runs, or when you tap Record. Files go to Download/CLUNK." else "Files go to Download/CLUNK on this phone.", color = Ink2, fontSize = 13.sp)
         Text("Keeps the newest ${DataLog.KEEP} files and deletes older ones." + (if (p.uploadUrl.isNotEmpty()) " Files not uploaded yet are kept longer." else "") + " Full trips stay under Recordings.", color = Ink2, fontSize = 13.sp)
         files.firstOrNull()?.let { Text("Latest: ${it.name}, ${maxOf(1, it.bytes / 1024)} KB", color = Ink2, fontSize = 13.sp) }
-        bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) } }
+        bad?.let { Text("$it. Trying again.", color = Warn, fontSize = 13.sp) }
+        val c = LocalContext.current; var note by remember { mutableStateOf<String?>(null) }
+        OutlinedButton({ note = openLogFolder(c) }, Modifier.padding(top = 8.dp)) { Text("Open folder") }
+        note?.let { Text(it, color = Warn, fontSize = 13.sp) } }
+}
+
+/** Shows Download/CLUNK in the phone's file app. Returns why not, or null. */
+private fun openLogFolder(c: Context): String? {
+    @Suppress("DEPRECATION") val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DownloadsSink.FOLDER)
+    if (!dir.isDirectory) return "No log files yet. The folder appears with the first one."
+    val at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_DOWNLOADS}/${DownloadsSink.FOLDER}")
+    for (i in listOf(Intent(Intent.ACTION_VIEW).setDataAndType(at, DocumentsContract.Document.MIME_TYPE_DIR), Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)))
+        try { c.startActivity(i); return null } catch (e: ActivityNotFoundException) { } catch (e: SecurityException) { }
+    return "No file app could open it. Look in Download/CLUNK."
 }
 
 @Composable

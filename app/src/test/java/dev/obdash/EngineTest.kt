@@ -63,7 +63,25 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, ignition = false) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)
         assertEquals(12.4, (r.e.link.value as Link.NoVehicle).volts!!, 0.0)
         r.sim.ignition = true; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected)
-        r.sim.ignition = false; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.NoVehicle)
+        r.sim.ignition = false; advanceTimeBy(12_000); assertTrue(r.e.link.value is Link.NoVehicle)
+    }
+    @Test fun aShortHiccupIsNotADrop() = runTest {
+        for (bad in listOf("NO DATA", "CAN ERROR")) { val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
+            r.sim.override = { if (it.startsWith("01")) bad else null }; advanceTimeBy(8000); assertTrue(bad, r.e.link.value is Link.Connected)
+            r.sim.override = null; val before = ram.associateWith { r.samples(it).size }; advanceTimeBy(6000)
+            for (k in ram) assertTrue("$bad $k comes back", r.samples(k).size > before[k]!!); assertTrue(r.ev.none { it is EngineEvent.Down }); r.e.stop() }
+    }
+    @Test fun aLongSilenceIsADropAndReconnects() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000); val t0 = r.clock()
+        r.sim.override = { if (it.startsWith("01")) "NO DATA" else null }; val resets = r.sim.sent.count { it == "ATZ" }; val asked = r.sim.sent.size
+        while (r.ev.none { it is EngineEvent.Down } && r.clock() - t0 < 30_000) advanceTimeBy(100)
+        assertTrue("${r.clock() - t0} ms", r.clock() - t0 in 9_500L..12_500L); assertTrue("does not hammer a silent vehicle", r.sim.sent.size - asked < 100)
+        advanceTimeBy(1000); assertEquals(resets + 1, r.sim.sent.count { it == "ATZ" })
+        r.sim.override = null; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected); assertEquals(1, r.ev.count { it is EngineEvent.Down })
+    }
+    @Test fun oneSensorThatNeverAnswersIsNotADrop() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", setOf("0105")); r.e.start { r.sim }; advanceTimeBy(2000)
+        r.sim.override = { if (it.startsWith("0105")) "NO DATA" else null }; advanceTimeBy(60_000); assertTrue(r.e.link.value is Link.Connected); assertTrue(r.ev.none { it is EngineEvent.Down })
     }
     @Test fun adapterThatStopsAnsweringIsDropped() = runTest {
         val r = Rig(this) { SimAdapter(it, latencyMs = 25) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(4000)
