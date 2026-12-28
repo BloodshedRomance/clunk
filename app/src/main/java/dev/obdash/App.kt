@@ -90,6 +90,7 @@ class Core(private val app: Application) {
     init {
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
+        dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
             val v = settings.now.vehicle; val had = dao.dashboardsNow(v)

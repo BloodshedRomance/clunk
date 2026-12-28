@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Colors.PAGE), SystemBarStyle.dark(Colors.PAGE)); super.onCreate(b)
         setContent {
             val prefs by core.settings.flow.collectAsStateWithLifecycle(); val look = Colors.Look.entries.firstOrNull { it.name == prefs.look } ?: Colors.Look.DARK
-            Colors.look = look
+            Colors.look = look; dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(prefs.gauges)
             LaunchedEffect(look) { val s = if (look.dark) SystemBarStyle.dark(Colors.PAGE) else SystemBarStyle.light(Colors.PAGE, Colors.PAGE); enableEdgeToEdge(s, s) }
             MaterialTheme(if (!look.dark) lightColorScheme(primary = Accent, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2, secondaryContainer = Color(0xFFCFE2F8), onSecondaryContainer = Ink) else darkColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = Tile, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Ink2,
                 surfaceContainer = Color(0xFF222222), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainerHigh = Color(0xFF2A2A2A), surfaceContainerHighest = Color(0xFF333333), secondaryContainer = Color(0xFF24405F), onSecondaryContainer = Ink)) {

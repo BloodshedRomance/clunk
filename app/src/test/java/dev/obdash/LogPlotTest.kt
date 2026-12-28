@@ -40,6 +40,16 @@ class LogPlotTest {
         val d = LogData(Session(startedAt = 0), listOf(track("0106", 9) { -10.0 + it }, track("0108", 9) { it * 2.0 }, track("010C", 9) { 700.0 }), 4000); assertEquals(d.scale("0106"), d.scale("0108")); assertNotEquals(d.scale("0106"), d.scale("010C"))
         val c = LogData(Session(startedAt = 0), listOf(track("0105", 9) { 93.0 + it % 3 }, track("010D", 9) { 0.0 }), 4000); c.scale("0105").let { assertTrue("$it", it.second - it.first >= 25 && it.first <= 93) }; assertEquals("nothing below zero", 0.0, c.scale("010D").first, 0.0)
     }
+    @Test fun gaugeStylesDrawAndAreRemembered() {
+        val core = androidx.test.core.app.ApplicationProvider.getApplicationContext<App>().core; assertEquals("MODERN", core.settings.now.gauges)
+        core.settings.gauges("CLASSIC"); assertEquals("CLASSIC", core.settings.now.gauges); core.settings.gauges("MODERN"); assertEquals(GaugeStyle.MODERN, GaugeStyle.named("gone"))
+        val cat = dev.obdash.obd.Sensors.catalog(); val live = dev.obdash.obd.LiveStore(); live.add(dev.obdash.obd.Sample("010D", 60.0, "km/h", 0))
+        fun px(g: GaugeStyle, key: String, size: Int, unit: String? = null): IntArray { GaugeStyle.now = g; val cell = dev.obdash.data.Cell(0, 0, 2, 2); val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            Renderer(2f).draw(Canvas(b), android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), dev.obdash.data.Widget(1, dev.obdash.data.Kind.GAUGE, listOf(key), cell, cell, unit = unit, warnHigh = 50.0), Frame(LiveSource(live), 0, cat, true)); return IntArray(size * size).also { b.getPixels(it, 0, size, 0, 0, size, size) } }
+        // Big, small and tiny; with a value, without one, and in a unit with no round marks.
+        for (n in listOf(600, 200, 40)) { assertFalse(px(GaugeStyle.MODERN, "010D", n).contentEquals(px(GaugeStyle.CLASSIC, "010D", n))); for (g in GaugeStyle.entries) { px(g, "010C", n); px(g, "calc.mpg", n, "L/100km") } }
+        GaugeStyle.now = GaugeStyle.MODERN
+    }
     @Test fun drawsInEveryLook() {
         val d = LogData(Session(startedAt = 0), listOf(track("010C", 4000) { 1500 + 900 * Math.sin(it / 90.0) }, track("010D", 4000) { 40 + 30 * Math.sin(it / 200.0) }, track("0105", 400, 5000) { 90.0 + it % 3 }, track("0106", 4000, drops = longArrayOf(900_000)) { 5 * Math.sin(it / 9.0) }), 2_000_000)
         for (l in Colors.Look.entries) { Colors.look = l; val b = Bitmap.createBitmap(1080, 900, Bitmap.Config.ARGB_8888); LogPlot(2.6f).draw(Canvas(b), 1080f, 900f, d, listOf("010C" to 0, "010D" to 1, "0105" to 2, "0106" to 3), "010C", 0, 2_000_000, 700_000)

@@ -189,6 +189,7 @@ fun SettingsScreen(core: Core, back: () -> Unit, go: (String) -> Unit) {
         GpsCard(core); UploadCard(core)
         UnitsCard(core)
         Card { Text("Theme", color = Ink); Row { dev.obdash.render.Colors.Look.entries.forEach { l -> TextButton({ core.settings.look(l.name) }) { Text(l.label, color = if (p.look == l.name) Accent else Ink2) } } } }
+        Card { Text("Gauge style", color = Ink); Row { dev.obdash.render.GaugeStyle.entries.forEach { g -> TextButton({ core.settings.gauges(g.name) }) { Text(g.label, color = if (p.gauges == g.name) Accent else Ink2) } } } }
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
         AboutCard { go("licenses") }
         Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))

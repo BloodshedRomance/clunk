@@ -11,7 +11,7 @@ data class SavedAdapter(val address: String, val name: String, val radio: Radio,
 data class Prefs(
     val adapter: SavedAdapter?, val protocol: Char?, val lastDashboard: Long, val autoLog: Boolean, val keepScreenOn: Boolean, val logged: Set<String>,
     /** Minutes per data log file; 0 is off. */
-    val dataLog: Int = 0, val sound: Boolean = true, val gps: Boolean = false, val look: String = "DARK", val custom: List<dev.obdash.obd.CustomSensor> = emptyList(),
+    val dataLog: Int = 0, val sound: Boolean = true, val gps: Boolean = false, val look: String = "DARK", val gauges: String = "MODERN", val custom: List<dev.obdash.obd.CustomSensor> = emptyList(),
     val uploadUrl: String = "", val uploadWifi: Boolean = true, val uploadNote: String = "",
     val speed: dev.obdash.obd.PollSpeed = dev.obdash.obd.PollSpeed.AUTO,
     /** A built-in tone's name or the address of a sound on the phone, and its volume in percent. */
@@ -38,7 +38,7 @@ class Settings(c: Context) {
         p.getString("addr", null)?.let { a -> SavedAdapter(a, p.getString("name", null) ?: a, runCatching { Radio.valueOf(p.getString("radio", "")!!) }.getOrDefault(Radio.CLASSIC), p.getInt("addrType", dev.obdash.bt.Bt.UNKNOWN)) },
         p.getString("protocol", null)?.firstOrNull(), p.getLong("dash", 0), p.getBoolean("auto", false), p.getBoolean("screen", true),
         p.getStringSet("logged", null)?.toSet() ?: Presets.defaultLogged,
-        p.getInt("dataLog", 0), p.getBoolean("sound", true), p.getBoolean("gps", false), p.getString("look", null) ?: "DARK",
+        p.getInt("dataLog", 0), p.getBoolean("sound", true), p.getBoolean("gps", false), p.getString("look", null) ?: "DARK", p.getString("gauges", null) ?: "MODERN",
         runCatching { json.decodeFromString<List<dev.obdash.obd.CustomSensor>>(p.getString("custom", null) ?: "[]") }.getOrDefault(emptyList()),
         p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
         dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.AUTO,
@@ -79,6 +79,7 @@ class Settings(c: Context) {
     fun gps(b: Boolean) = put { putBoolean("gps", b) }
     fun unit(key: String, shown: String) = put { putString("units", json.encodeToString(now.units + (key to shown))) }
     fun look(s: String) = put { putString("look", s) }
+    fun gauges(s: String) = put { putString("gauges", s) }
     fun custom(l: List<dev.obdash.obd.CustomSensor>) = put { putString("custom", json.encodeToString(l)) }
     fun upload(url: String, wifi: Boolean) = put { putString("uploadUrl", url); putBoolean("uploadWifi", wifi); if (url != now.uploadUrl) remove("uploadNote") }
     fun uploadNote(s: String) = put { putString("uploadNote", s) }
