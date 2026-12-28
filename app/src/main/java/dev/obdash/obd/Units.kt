@@ -27,7 +27,7 @@ object Units {
     val choices = listOf(
         Choice("speed", "Speed", "km/h", listOf("mph", "km/h")), Choice("distance", "Distance", "km", listOf("mi", "km")), Choice("economy", "Fuel economy", "mpg", listOf("mpg", "L/100km")),
         Choice("fuel", "Fuel rate", "L/h", listOf("gal/h", "L/h")), Choice("temp", "Coolant, oil and air", "°C", listOf("°F", "°C")), Choice("cat", "Catalyst temperature", "°C", listOf("°C", "°F")),
-        Choice("pressure", "Pressure", "kPa", listOf("kPa", "psi", "inHg")), Choice("altitude", "Altitude", "m", listOf("ft", "m")), Choice("torque", "Torque", "lb·ft", listOf("lb·ft", "Nm")),
+        Choice("pressure", "Pressure", "kPa", listOf("psi", "kPa", "inHg")), Choice("altitude", "Altitude", "m", listOf("ft", "m")), Choice("torque", "Torque", "lb·ft", listOf("lb·ft", "Nm")),
     )
     private val byKey = choices.associateBy { it.key }
     /** Picked in the settings, by [Choice.key]. Anything missing is at its default. */

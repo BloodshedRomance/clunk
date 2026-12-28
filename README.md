@@ -15,7 +15,7 @@ An Android dashboard, data logger and code reader for ELM327 Bluetooth adapters.
 - Optional vehicles, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
 - Data log: every 1, 5 or 10 minutes, saves a CSV file with all the sensor data received during that time.
 - Graphs: every sensor of a recording on one timeline, switched on and off with checkboxes. Drag to read all the values at any moment, pinch to zoom.
-- US units by default (mph, miles, gallons, MPG, °F, and °C for catalysts). Each can be changed under Settings > Units.
+- US units by default (mph, miles, gallons, MPG, psi, °F, and °C for catalysts). Each can be changed under Settings > Units.
 - Report: summary, fuel trim maps by rpm and load, any sensor against another, and a PDF to share.
 - Stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
 - Custom sensors, warning sounds with their own volume (built-in or from the phone), GPS track, 0-60 and quarter mile timing.

@@ -12,8 +12,8 @@ class UnitsTest {
     @After fun reset() { Units.chosen = emptyMap() }
 
     @Test fun usByDefaultWithCatalystsInCelsius() {
-        assertEquals("62 mph", Units.text(speed, 100.0)); for (k in listOf("0105", "010F", "0146", "015C")) assertEquals("203 °F", Units.text(cat.getValue(k), 95.0)); for (k in listOf("013C", "013D", "013E", "013F")) assertEquals("650 °C", Units.text(cat.getValue(k), 650.0)); assertEquals("0.53 gal/h", Units.text(cat.getValue("015E"), 2.0)); assertEquals("100 mi", Units.text(cat.getValue("0131"), 161.0))
-        for ((k, u) in listOf("calc.mpg" to "mpg", "gps.alt" to "ft", "calc.torque" to "lb·ft", "0163" to "lb·ft", "010B" to "kPa", "010C" to "rpm")) assertEquals(u, Units.shown(cat.getValue(k)))
+        assertEquals("62 mph", Units.text(speed, 100.0)); assertEquals("14.4 psi", Units.text(cat.getValue("010B"), 99.0)); for (k in listOf("0105", "010F", "0146", "015C")) assertEquals("203 °F", Units.text(cat.getValue(k), 95.0)); for (k in listOf("013C", "013D", "013E", "013F")) assertEquals("650 °C", Units.text(cat.getValue(k), 650.0)); assertEquals("0.53 gal/h", Units.text(cat.getValue("015E"), 2.0)); assertEquals("100 mi", Units.text(cat.getValue("0131"), 161.0))
+        for ((k, u) in listOf("calc.mpg" to "mpg", "gps.alt" to "ft", "calc.torque" to "lb·ft", "0163" to "lb·ft", "010B" to "psi", "010C" to "rpm")) assertEquals(u, Units.shown(cat.getValue(k)))
     }
     @Test fun everyChoiceConverts() {
         for (c in Units.choices) { val s = cat.values.first { Units.choice(it) === c && it.unit == c.base }
