@@ -30,6 +30,7 @@ import dev.obdash.data.DownloadsSink
 import dev.obdash.data.Upload
 import dev.obdash.obd.CustomSensor
 import dev.obdash.obd.PerformanceTimer
+import dev.obdash.obd.PollSpeed
 import dev.obdash.obd.Units
 import dev.obdash.service.Gps
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +112,14 @@ fun DataLogCard(core: Core) {
         val c = LocalContext.current; var note by remember { mutableStateOf<String?>(null) }
         OutlinedButton({ note = openLogFolder(c) }, Modifier.padding(top = 8.dp)) { Text("Open folder") }
         note?.let { Text(it, color = Warn, fontSize = 13.sp) } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpeedCard(core: Core) {
+    val p by core.settings.flow.collectAsStateWithLifecycle()
+    Card { Text("Polling speed", color = Ink); Text("How hard the adapter is worked. Pick a slower one if Bluetooth keeps dropping. After two quick drops in a row the app slows down by itself.", color = Ink2, fontSize = 13.sp)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) { PollSpeed.entries.forEachIndexed { i, s -> SegmentedButton(p.speed == s, { core.settings.speed(s) }, SegmentedButtonDefaults.itemShape(i, PollSpeed.entries.size), icon = {}) { Text(s.label) } } } }
 }
 
 /** Shows Download/CLUNK in the phone's file app. Returns why not, or null. */

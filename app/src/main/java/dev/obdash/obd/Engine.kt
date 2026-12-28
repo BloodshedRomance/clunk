@@ -57,6 +57,9 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private class Task(val run: suspend (Elm327, AdapterInfo) -> Unit, val fail: (Exception) -> Unit)
     private val tasks = Channel<Task>(Channel.UNLIMITED)
     @Volatile var savedProtocol: Char? = null
+    @Volatile var speed = PollSpeed.FAST
+    /** Told when repeated quick drops made the engine slow down by itself. */
+    @Volatile var onSlower: (PollSpeed) -> Unit = {}
 
     suspend fun start(open: () -> Transport) = lifecycle.withLock { job?.cancelAndJoin(); job = scope.launch { run(open) } }
     suspend fun stop() = lifecycle.withLock { job?.cancelAndJoin(); job = null; _link.value = Link.Idle }
@@ -78,21 +81,22 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     suspend fun external(s: Sample) = publish(s)
 
     private suspend fun run(open: () -> Transport) {
-        var attempt = 0
+        var attempt = 0; var quickDrops = 0; var upAt = 0L; var used = speed
         while (true) {
-            var t: Transport? = null; var why: String; var up = false
+            var t: Transport? = null; var why: String; var up = false; var elm: Elm327? = null; var before = 0
             _link.value = Link.Connecting(++attempt)
             try {
                 t = open(); t.open()
-                val elm = Elm327(t); elm.reset()
+                elm = Elm327(t); elm.reset()
                 while (true) {
+                    elm.pauseMs = 0
                     val info = elm.discover(savedProtocol)
                     if (info == null) {
                         _link.value = Link.NoVehicle(elm.problem, elm.batteryVolts())
                         withTimeoutOrNull(5000) { kick.receive() }
                         continue
                     }
-                    savedProtocol = info.protocol; _info.value = info; attempt = 0; up = true
+                    savedProtocol = info.protocol; _info.value = info; attempt = 0; up = true; upAt = clock(); used = speed; before = elm.requests
                     _link.value = Link.Connected(info); _events.emit(EngineEvent.Up(info, clock()))
                     val lost = poll(elm, info)
                     up = false; down(lost)
@@ -103,7 +107,13 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             } catch (e: BlockedException) { why = e.message!!; t?.close(); _link.value = Link.Blocked(why); kick.receive(); continue
             } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName }
             t?.close()
-            if (up) down(why)
+            if (up) {
+                val ms = clock() - upAt
+                down("$why (after ${ms / 1000} s and ${(elm?.requests ?: 0) - before} requests at ${used.label.lowercase()} speed)")
+                // One quick drop can be a key turned off or a phone carried away. Two in a row look like an overworked adapter.
+                if (ms >= QUICK_DROP_MS) quickDrops = 0 else if (++quickDrops >= 2) { quickDrops = 0
+                    if (speed == used) speed.slower?.let { speed = it; onSlower(it) } }
+            }
             val wait = longArrayOf(1000, 2000, 4000, 8000, 15000)[minOf(attempt, 4)]
             _link.value = Link.Waiting(why, clock() + wait)
             if (withTimeoutOrNull(wait) { kick.receive() } != null) attempt = 0
@@ -124,12 +134,12 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             .flatMap { s -> if (s.isDerived) s.inputs.asSequence().mapNotNull { cat[it]?.pid } else sequenceOf(s.pid) }.filterNotNull()
             .filter { it in info.supported }.toSet()
         while (true) {
-            cat = Sensors.catalog(info.fourBanks)
+            cat = Sensors.catalog(info.fourBanks); val pace = speed; elm.pauseMs = pace.pauseMs
             tasks.tryReceive().getOrNull()?.let { k -> try { k.run(elm, info) } catch (e: Exception) { k.fail(LinkLost("Connection lost", e)); throw e } }
             val visible = pids(visibleBy.values.flatten())
             // With nothing to read, ask for engine speed once in a while so a dropped link is still noticed.
             val log = pids(logged).ifEmpty { if (visible.isEmpty()) setOf(0x0C) else emptySet() }
-            val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, elm.maxBatch(info))
+            val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, minOf(pace.batch, elm.maxBatch(info)))
             val shown = visibleBy.values.flatten().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
             for (k in extra.next(clock(), shown, kept, { Pace.MEDIUM }, 1)) {
                 val s = cat.getValue(k); extra.asked(listOf(k), clock()); val d = elm.readCustom(s.custom!!, info); extra.result(k, d != null)
@@ -160,7 +170,8 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
         }
     }
 
-    companion object { /** How long every request must fail before the connection counts as lost. */ const val GIVE_UP_MS = 10_000L }
+    companion object { /** How long every request must fail before the connection counts as lost. */ const val GIVE_UP_MS = 10_000L
+        const val QUICK_DROP_MS = 60_000L }
 
     private suspend fun publish(s: Sample) { live.add(s); _events.emit(EngineEvent.Reading(s)) }
 }

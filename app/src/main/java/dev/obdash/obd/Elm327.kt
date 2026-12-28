@@ -1,5 +1,6 @@
 package dev.obdash.obd
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
@@ -48,7 +49,14 @@ data class CodeScan(
     val unanswered: Map<DtcKind, String>, val freezeProblem: String?, val takenAt: Long,
 )
 
+/** How hard the adapter is worked. Some cheap ones drop Bluetooth when asked for a lot without a pause. */
+enum class PollSpeed(val label: String, val batch: Int, val pauseMs: Long) { GENTLE("Gentle", 1, 150), NORMAL("Normal", 3, 100), FAST("Fast", 6, 0);
+    val slower get() = entries.getOrNull(ordinal - 1) }
+
 class Elm327(private val t: Transport) {
+    /** Rest between an answer and the next request. */
+    @Volatile var pauseMs = 0L
+    var requests = 0; private set
     private val buf = StringBuilder()
     var protocol: Char = '0'; private set
     var adapterId = ""; private set
@@ -62,6 +70,8 @@ class Elm327(private val t: Transport) {
     }
 
     private suspend fun send(cmd: String, timeoutMs: Long): String {
+        if (pauseMs > 0) delay(pauseMs)
+        requests++
         while (true) { val r = t.incoming.tryReceive(); if (r.isClosed) throw LinkLost("Link closed", r.exceptionOrNull()); if (r.isFailure) break }
         buf.clear()
         t.send(cmd + "\r")

@@ -65,6 +65,18 @@ class EngineTest {
         r.sim.ignition = true; advanceTimeBy(8000); assertTrue(r.e.link.value is Link.Connected)
         r.sim.ignition = false; advanceTimeBy(12_000); assertTrue(r.e.link.value is Link.NoVehicle)
     }
+    @Test fun slowerSpeedsRestTheAdapter() = runTest {
+        for (s in PollSpeed.entries) { val r = Rig(this) { SimAdapter(it) }; r.e.speed = s; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000); val n = r.sim.sent.size; advanceTimeBy(10_000)
+            val sent = r.sim.sent.drop(n).filter { it.startsWith("01") }; assertTrue(s.name, sent.all { (it.length - 2) / 2 <= s.batch })
+            assertTrue("$s ${sent.size}", sent.size <= 10_000 / (25 + s.pauseMs) + 1); for (k in ram) assertTrue("$s $k", r.samples(k).isNotEmpty()); r.e.stop() }
+    }
+    @Test fun quickDropsSlowItDownButOneDoesNot() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; val told = mutableListOf<PollSpeed>(); r.e.onSlower = { told += it }; r.e.speed = PollSpeed.NORMAL; r.e.show("p", ram); r.e.start { r.sim }
+        suspend fun dropAfter(ms: Long) { while (r.e.link.value !is Link.Connected) advanceTimeBy(100); advanceTimeBy(ms); r.sim.drop(); advanceTimeBy(200); r.sim.linkUp = true }
+        dropAfter(3000); assertEquals(PollSpeed.NORMAL, r.e.speed); dropAfter(70_000); dropAfter(3000); assertEquals("a long connection starts the count again", PollSpeed.NORMAL, r.e.speed)
+        dropAfter(3000); assertEquals(PollSpeed.GENTLE, r.e.speed); dropAfter(3000); dropAfter(3000); assertEquals(listOf(PollSpeed.GENTLE), told)
+        assertTrue(r.ev.filterIsInstance<EngineEvent.Down>().first().why.contains(Regex("after 3 s and \\d+ requests at normal speed")))
+    }
     @Test fun aShortHiccupIsNotADrop() = runTest {
         for (bad in listOf("NO DATA", "CAN ERROR")) { val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(5000)
             r.sim.override = { if (it.startsWith("01")) bad else null }; advanceTimeBy(8000); assertTrue(bad, r.e.link.value is Link.Connected)
