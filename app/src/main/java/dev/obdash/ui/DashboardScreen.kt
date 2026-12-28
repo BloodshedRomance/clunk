@@ -144,7 +144,7 @@ private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: ()
         Box {
             TextButton({ menu = true }, Modifier.semantics { contentDescription = "Menu" }) { Text("⋮", color = Ink, fontSize = 20.sp) }
             DropdownMenu(menu, { menu = false }) {
-                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
+                for ((t, s) in listOf("Trouble codes" to "codes", "Recordings" to "history", "Graphs" to "graphs:0", "Sensors" to "sensors", "Acceleration timing" to "timing", "Settings" to "settings")) DropdownMenuItem({ Text(t) }, { menu = false; go(s) })
                 DropdownMenuItem({ Text("Rename dashboard") }, { menu = false; rename() })
                 DropdownMenuItem({ Text("Add dashboard") }, { menu = false; addPage() })
             }
@@ -177,7 +177,7 @@ private fun PageView(core: Core, ws: List<Widget>, land: Boolean, edit: Draft?, 
         for (w in shown) key(w.id) {
             val box = cellRect(area, w.cell(land), land, gap)!!
             Box(Modifier.offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }.size(with(dens) { box.width().toDp() }, with(dens) { box.height().toDp() })
-                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.format(it.second, s.decimals) + " " + s.unit } ?: "no data") } }
+                .semantics { spoken; contentDescription = w.sensors.mapNotNull { core.catalog()[it] }.joinToString { s -> s.name + " " + (core.engine.live.series(s.key)?.lastValue()?.let { dev.obdash.obd.Units.text(s, it.second) } ?: "no data") } }
                 .then(if (edit != null) Modifier.pointerInput(w.id, land) { detectTapGestures { edit.selected = w.id } } else Modifier)) {
                 Canvas(Modifier.fillMaxSize()) {
                     val f = Frame(src, tick, core.catalog(), link is Link.Connected, info?.supported)

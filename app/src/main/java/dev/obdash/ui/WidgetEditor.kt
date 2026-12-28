@@ -35,7 +35,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
     val info by core.engine.info.collectAsStateWithLifecycle(); val cat = core.catalog(); val supported = info?.supported
     var kind by remember { mutableStateOf(start.kind) }; var sensors by remember { mutableStateOf(start.sensors) }; var title by remember { mutableStateOf(start.title ?: "") }
     val s = cat[sensors.firstOrNull()] ?: cat.getValue("010C")
-    var unit by remember { mutableStateOf(start.unit ?: s.unit) }; var color by remember { mutableStateOf(start.color) }; var seconds by remember { mutableIntStateOf(start.seconds) }
+    var unit by remember { mutableStateOf(start.shown(s)) }; var color by remember { mutableStateOf(start.color) }; var seconds by remember { mutableIntStateOf(start.seconds) }
     fun show(v: Double?) = v?.let { Units.format(Units.convert(it, s.unit, unit), 2).trimEnd('0').trimEnd('.') } ?: ""
     val f = remember { listOf(start.min, start.max, start.warnLow, start.warnHigh).map { mutableStateOf(show(it)) } }
     var dec by remember { mutableStateOf(start.decimals) }; var problem by remember { mutableStateOf<String?>(null) }; var picking by remember { mutableStateOf(isNew) }
@@ -43,7 +43,10 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
     fun pick(k: String) {
         val n = cat.getValue(k)
         sensors = if (kind == Kind.CHART && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (n.unit == s.unit && sensors.size < 3) sensors + k else listOf(k) } else listOf(k)
-        if (cat.getValue(sensors[0]).unit != s.unit) { unit = cat.getValue(sensors[0]).unit; f.forEach { it.value = "" }; dec = null }
+        val to = cat.getValue(sensors[0])
+        if (to.unit != s.unit) { unit = Units.shown(to); f.forEach { it.value = "" }; dec = null }
+        // Coolant and catalysts are measured alike but shown differently. Keep a unit picked by hand.
+        else if (unit == Units.shown(s) && Units.shown(to) != unit) { val old = f.map { parseLimit(it.value, s, unit).getOrNull() }; unit = Units.shown(to); f.forEachIndexed { i, x -> x.value = show(old[i]) } }
     }
 
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true), containerColor = Tile) {
@@ -53,7 +56,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
                     val v = f.map { parseLimit(it.value, s, unit) }
                     val lo = v[0].getOrNull() ?: s.min; val hi = v[1].getOrNull() ?: s.max
                     problem = when { v.any { it.isFailure } -> "Use numbers only, or leave a box empty"; lo >= hi -> "The low end of the range must be below the high end"; else -> null }
-                    if (problem == null) save(start.copy(kind = kind, sensors = if (kind == Kind.CHART) sensors else sensors.take(1), title = title.ifBlank { null }, unit = unit.takeIf { it != s.unit }, color = color,
+                    if (problem == null) save(start.copy(kind = kind, sensors = if (kind == Kind.CHART) sensors else sensors.take(1), title = title.ifBlank { null }, unit = unit.takeIf { it != Units.shown(s) }, color = color,
                         min = v[0].getOrNull(), max = v[1].getOrNull(), warnLow = v[2].getOrNull(), warnHigh = v[3].getOrNull(), decimals = dec, seconds = seconds))
                 }) { Text(if (isNew) "Add" else "Apply") } }
             problem?.let { Text(it, color = Warn) }
@@ -71,7 +74,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
             val us = Units.options(s.unit)
             if (us.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { us.forEach { u -> FilterChip(u == unit, {
                 val old = f.map { parseLimit(it.value, s, unit).getOrNull() }; unit = u; f.forEachIndexed { i, x -> x.value = show(old[i]) } }, { Text(u) }) } }
-            for ((a, b) in listOf((0 to "Range from (${show(s.min)})") to (1 to "Range to (${show(s.max)})"), (2 to "Warn below") to (3 to "Warn above"))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((a, b) in listOf((0 to "Range from (${show(Units.end(s.min, s.unit, unit))})") to (1 to "Range to (${show(Units.end(s.max, s.unit, unit))})"), (2 to "Warn below") to (3 to "Warn above"))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((i, l) in listOf(a, b)) OutlinedTextField(f[i].value, { f[i].value = it }, Modifier.weight(1f), singleLine = true, label = { Text(l) }, suffix = { Text(unit) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
             }
             if (s.isNarrowbandO2) Text("O2 voltages use the same 0 to 1 V scale on every chart unless you change the range", color = Ink2, fontSize = 12.sp)

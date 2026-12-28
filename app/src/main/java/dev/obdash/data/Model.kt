@@ -34,8 +34,9 @@ data class Widget(
 ) {
     fun cell(land: Boolean) = if (land) landscape else portrait
     fun at(land: Boolean, c: Cell) = if (land) copy(landscape = c) else copy(portrait = c)
-    fun low(s: Sensor) = min ?: s.min
-    fun high(s: Sensor) = max ?: s.max
+    fun shown(s: Sensor) = unit ?: dev.obdash.obd.Units.shown(s)
+    fun low(s: Sensor) = min ?: dev.obdash.obd.Units.end(s.min, s.unit, shown(s))
+    fun high(s: Sensor) = max ?: dev.obdash.obd.Units.end(s.max, s.unit, shown(s))
     fun warns(v: Double) = (warnLow != null && v < warnLow) || (warnHigh != null && v > warnHigh)
 }
 
