@@ -16,12 +16,16 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.validation.HostValidator
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import dev.obdash.R
 import dev.obdash.core
 import dev.obdash.data.Dashboard
 import dev.obdash.data.Presets
@@ -40,7 +44,7 @@ import kotlinx.coroutines.launch
 class DashCarService : CarAppService() {
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
-        else HostValidator.Builder(applicationContext).addAllowedHosts(dev.obdash.R.array.car_hosts).build()
+        else HostValidator.Builder(applicationContext).addAllowedHosts(R.array.car_hosts).build()
     override fun onCreateSession() = object : Session() { override fun onCreateScreen(i: Intent): Screen = DashScreen(carContext) }
 }
 
@@ -82,13 +86,15 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
 
     override fun onGetTemplate(): Template {
         val rec = core.recorder.current.value != null
-        return NavigationTemplate.Builder().setBackgroundColor(androidx.car.app.model.CarColor.SECONDARY).setActionStrip(ActionStrip.Builder()
-            .addAction(Action.Builder().setTitle("Previous").setOnClickListener { turn(-1) }.build())
-            .addAction(Action.Builder().setTitle("Next").setOnClickListener { turn(1) }.build())
-            .addAction(Action.Builder().setTitle(if (rec) "Stop" else "Record").setOnClickListener { core.toggleRecording() }.build()).build()).build()
+        return NavigationTemplate.Builder().setBackgroundColor(CarColor.SECONDARY).setActionStrip(ActionStrip.Builder()
+            .addAction(button(R.drawable.ic_car_prev) { turn(-1) }).addAction(button(R.drawable.ic_car_next) { turn(1) })
+            .addAction(button(if (rec) R.drawable.ic_car_stop else R.drawable.ic_car_record, CarColor.RED) { core.toggleRecording() }).build()).build()
     }
 
-    override fun onSurfaceAvailable(c: SurfaceContainer) { surface = c; draw() }
+    private fun button(icon: Int, tint: CarColor = CarColor.DEFAULT, tap: () -> Unit) = Action.Builder()
+        .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).setTint(tint).build()).setOnClickListener { tap() }.build()
+
+    override fun onSurfaceAvailable(c: SurfaceContainer) { surface = c; draw(); invalidate() }
     override fun onSurfaceDestroyed(c: SurfaceContainer) { surface = null }
     override fun onVisibleAreaChanged(r: Rect) { area = r; draw() }
     override fun onStableAreaChanged(r: Rect) { if (area == null) area = r }
@@ -98,7 +104,7 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
     private fun draw() {
         val s = surface ?: return; val x = s.surface ?: return; if (!x.isValid) return
         val c = try { x.lockCanvas(null) } catch (e: Exception) { return }
-        try { paint(c, area?.takeIf { !it.isEmpty }?.let { RectF(it) } ?: RectF(0f, 0f, c.width.toFloat(), c.height.toFloat()), s.dpi / 160f) } finally { runCatching { x.unlockCanvasAndPost(c) } }
+        try { paint(c, RectF(room(area, c.width, c.height)), s.dpi / 160f) } finally { runCatching { x.unlockCanvasAndPost(c) } }
     }
 
     fun paint(c: Canvas, r: RectF, dp: Float) {
@@ -115,4 +121,14 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
         val f = Frame(LiveSource(core.engine.live), core.clock(), core.catalog(), on, core.engine.info.value?.supported)
         dev.obdash.render.drawPage(c, g, page.second, wide, pen, f, 2 * dp)
     }
+}
+
+/**
+ * Where to draw on a surface of [w] by [h]. The car's buttons lie over the top edge and fade after a few seconds, but the area
+ * the car reports keeps their space free, so the top is always used. After a change between split and full screen the
+ * reported area can still be the old one: if it does not fit, or leaves much of the surface empty, it is ignored.
+ */
+internal fun room(area: Rect?, w: Int, h: Int): Rect {
+    val all = Rect(0, 0, w, h); if (area == null || area.isEmpty || !all.contains(area)) return all
+    return if (area.width() < w * .75f || h - area.bottom > h * .25f) all else Rect(area.left, 0, area.right, area.bottom)
 }
