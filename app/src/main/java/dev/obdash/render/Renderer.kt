@@ -63,6 +63,22 @@ class Frame(
     val summary: ((Sensor) -> String)? = null,
 )
 
+/** The marks around a dial, at round numbers in the unit shown. */
+class Marks(val all: List<Mark>) {
+    class Mark(val at: Double, val label: String?)
+    companion object {
+        /** Null where round numbers make no sense, such as L/100km, which runs to infinity. */
+        fun of(lo: Double, hi: Double, most: Int): Marks? {
+            if (!lo.isFinite() || !hi.isFinite() || hi <= lo) return null
+            val raw = (hi - lo) / most; val p = Math.pow(10.0, Math.floor(Math.log10(raw))); val k = listOf(1, 2, 5, 10).first { raw <= it * p * 1.0001 }; val step = k * p
+            val fine = if (k == 2) 4 else 5; val small = step / fine; val eps = small * 1e-6
+            val from = Math.ceil((lo - eps) / small).toLong(); val to = Math.floor((hi + eps) / small).toLong()
+            val thousands = hi >= 3000 && step >= 1000 // Engine speed reads 0 to 6, as on any tachometer.
+            return Marks((from..to).map { i -> Mark(i * small, if (Math.floorMod(i, fine.toLong()) != 0L) null else (i * small / if (thousands) 1000 else 1).let { v -> Units.format(v, if (step < 1) 1 else 0) }) })
+        }
+    }
+}
+
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
 class Renderer(private val dp: Float) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -152,7 +168,14 @@ class Renderer(private val dp: Float) {
         w.warnHigh?.let { if (it < hi) c.drawArc(z, start + ang(it), sweep - ang(it), false, p) }
         w.warnLow?.let { if (it > lo) c.drawArc(z, start, ang(it), false, p) }
         val u = w.shown(s)
-        for ((v, a) in listOf(lo to 150.0, hi to 30.0)) {
+        // A dial big enough to read gets marks and numbers all the way around; a small one only its two ends.
+        val marks = if (rad >= 62 * dp) Marks.of(Units.convert(lo, s.unit, u), Units.convert(hi, s.unit, u), if (rad >= 100 * dp) 8 else 6) else null
+        val ls = (rad * .115f).coerceIn(9 * dp, 17 * dp)
+        if (marks != null) for (m in marks.all) {
+            val a = Math.toRadians((start + ang(Units.back(m.at, s.unit, u))).toDouble()); val cs = cos(a).toFloat(); val sn = sin(a).toFloat(); val out = rad - th * 1.25f; val len = if (m.label != null) th * .55f else th * .3f
+            p.strokeWidth = (if (m.label != null) 2 else 1) * dp; p.color = if (m.label != null) Colors.INK2 else Colors.STALE; c.drawLine(cx + out * cs, cy + out * sn, cx + (out - len) * cs, cy + (out - len) * sn, p)
+            m.label?.let { val d = out - th * .55f - ls * .95f; fit(c, it, cx + d * cs, cy + d * sn + ls * .35f, rad * .4f, ls, Colors.INK2, Paint.Align.CENTER) }
+        } else for ((v, a) in listOf(lo to 150.0, hi to 30.0)) {
             val rr = rad - th * 2.2f; val x = cx + rr * cos(Math.toRadians(a)).toFloat(); val y = cy + rr * sin(Math.toRadians(a)).toFloat() + hs * 1.1f
             fit(c, num(w, s, v), x, y, rad * .6f, hs * .85f, Colors.INK2, if (v == lo) Paint.Align.LEFT else Paint.Align.RIGHT)
         }
@@ -162,10 +185,12 @@ class Renderer(private val dp: Float) {
         }
         p.strokeWidth = th; p.color = if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0]
         // Trims and other signed values fill from zero, not from the left end.
-        val zero = if (lo < 0 && hi > 0 && s.unit == "%") ang(0.0) else 0f; val a = ang(sh.value)
+        val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
         c.drawArc(o, start + minOf(a, zero), maxOf(Math.abs(a - zero), .8f), false, p)
+        if (marks != null) { val n = Math.toRadians((start + a).toDouble()); val cs = cos(n).toFloat(); val sn = sin(n).toFloat(); p.strokeWidth = 4 * dp; p.strokeCap = Paint.Cap.ROUND; p.color = if (sh.stale) Colors.STALE else Colors.INK
+            c.drawLine(cx + (rad - th * 1.5f) * cs, cy + (rad - th * 1.5f) * sn, cx + (rad + 1 * dp) * cs, cy + (rad + 1 * dp) * sn, p); p.strokeCap = Paint.Cap.BUTT }
         text.typeface = bold; text.textAlign = Paint.Align.CENTER; text.textSize = rad * .5f
-        val widest = maxOf(text.measureText(num(w, s, hi)), text.measureText(num(w, s, sh.value))); text.textSize *= minOf(1f, (rad - th * 1.6f) * 1.7f / widest)
+        val widest = maxOf(text.measureText(num(w, s, hi)), text.measureText(num(w, s, sh.value))); text.textSize *= minOf(1f, (if (marks != null) (rad - th * 1.8f - ls * 1.6f) * 1.75f else (rad - th * 1.6f) * 1.7f) / widest)
         text.color = if (sh.stale) Colors.INK2 else if (warn) Colors.WARN else Colors.INK; c.drawText(num(w, s, sh.value), cx, cy + rad * .14f, text); text.typeface = plain
         fit(c, u, cx, cy + rad * .42f, rad, rad * .2f, Colors.INK2, Paint.Align.CENTER)
         if (warn) border(c, r)

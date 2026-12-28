@@ -93,21 +93,21 @@ object Presets {
 
     /** The two halves of a page: one above the other upright, side by side sideways. */
     private fun rows(p: Page): Pair<List<Row>, List<Row>> = when (p) {
-        Page.DRIVE -> listOf(Row(9, num("010D")), Row(7, dial("010C"))) to
-            listOf(Row(4, num("0105"), num("0142", "010F")), Row(4, num("012F", "0104"), num("calc.mpg", "0146", "010F", "0111")))
+        Page.DRIVE -> listOf(Row(10, dial("010D"))) to
+            listOf(Row(6, dial("010C")), Row(4, num("0105"), num("0142", "010F")), Row(4, num("012F", "0104"), num("calc.mpg", "0146", "010F", "0111")))
         Page.ENGINE -> listOf(Row(6, dial("010C"), dial("0104")), Row(3, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F"))) to
             listOf(Row(6, chart("010C")), Row(6, chart("0104", "0111")))
         Page.FUEL -> listOf(Row(4, num("calc.trim1", "0106"), num("calc.trim2", "0108")), Row(8, trims("Bank 1 trims", "0106", "0107"))) to
             listOf(Row(8, trims("Bank 2 trims", "0108", "0109")), Row(4, chart("010C")))
         Page.TEMPS -> listOf(Row(7, dial("0105"), dial("015C", "010F")), Row(5, num("010F", "0142"), num("0146"))) to
-            listOf(Row(6, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }), Row(6, chart("0105") { it.copy(seconds = 300) }))
-        Page.DATA -> listOf(Row(2, num("010C"), num("010D"), num("0104")), Row(2, num("0111"), num("calc.boost", "010B", "0110"), num("010E")),
-            Row(2, num("0105"), num("010F"), num("0146", "015C")), Row(2, num("0142"), num("012F"), num("calc.hp", "0144", "0133")), Row(4, chart("010C"))) to
+            listOf(Row(8, chart("013C", "013D") { it.copy(min = 0.0, max = 1000.0, title = "Catalysts", seconds = 300) }))
+        Page.DATA -> listOf(Row(4, dial("010C"), dial("010D"), dial("0104")), Row(4, dial("0111"), dial("calc.boost", "010B", "0110"), dial("0105")),
+            Row(2, num("010E"), num("010F"), num("0146", "015C")), Row(2, num("0142"), num("012F"), num("calc.hp", "0144", "0133"))) to
             listOf(Row(2, num("0106"), num("0107"), num("calc.trim1")), Row(2, num("0108"), num("0109"), num("calc.trim2")),
                 Row(2, num("013C"), num("013D"), num("012E", "0143")), Row(2, num("0114.v"), num("0115.v"), num("0118.v"), num("0119.v")),
                 Row(4, chart("calc.trim1", "calc.trim2") { it.copy(min = -25.0, max = 25.0, title = "Combined trims") }))
         Page.PERFORMANCE -> listOf(Row(12, dial("010C"))) to
-            listOf(Row(5, num("010D")), Row(4, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("calc.hp", "0104"), num("calc.torque", "010E")))
+            listOf(Row(6, dial("010D")), Row(3, num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("calc.hp", "0104"), num("calc.torque", "010E")))
         else -> emptyList<Row>() to emptyList()
     }
 
