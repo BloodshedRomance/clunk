@@ -18,6 +18,8 @@ data class EcuMessage(val ecu: String, val bytes: IntArray) {
 }
 
 object Parser {
+    /** A well-formed answer, but to something else: a late one, or a cheap adapter repeating its last one because the vehicle said nothing. */
+    const val OTHER = "answer to another request"
     private val busErrors = listOf("UNABLE TO CONNECT", "CAN ERROR", "BUS ERROR", "BUS BUSY", "FB ERROR", "BUS INIT: ERROR",
         "BUS INIT: ...ERROR", "LV RESET", "ACT ALERT", "LP ALERT")
     private val garbled = listOf("DATA ERROR", "BUFFER FULL", "<RX ERROR", "RX ERROR", "STOPPED", "ERR")
@@ -45,7 +47,7 @@ object Parser {
         val good = msgs.filter { it.bytes.isNotEmpty() && it.bytes[0] == mode + 0x40 }
         if (good.isNotEmpty()) return Reply.Data(good)
         if (msgs.any { it.bytes.size >= 2 && it.bytes[0] == 0x7F }) return Reply.Rejected("refused by vehicle")
-        return Reply.Garbled("answer to another request")
+        return Reply.Garbled(OTHER)
     }
 
     private class Frame(val ecu: String, val data: IntArray)

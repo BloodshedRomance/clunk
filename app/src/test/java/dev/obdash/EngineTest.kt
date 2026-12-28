@@ -170,6 +170,17 @@ class EngineTest {
         val f = c.freezeFrames.single(); assertEquals("P0430", f.code); assertEquals(2180.0, f.values.first { it.first.key == "010C" }.second, 0.0)
         assertTrue(r.sim.sent.none { it == "04" }); val n = r.samples("010C").size; advanceTimeBy(1000); assertTrue(r.samples("010C").size > n)
     }
+    @Test fun aRepeatedAnswerIsNotAnUnreadableOne() = runTest {
+        // Word for word what a cheap "v2.1" adapter on a 2007 Ram sent back for 0A: its answer to 07 again.
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(3000); r.sim.override = { if (it == "0A" || it == "07") "7E80447010430" else null }
+        val c = r.e.scanCodes(); assertEquals("no answer, which is normal before about 2010", c.unanswered[DtcKind.PERMANENT]); assertEquals(listOf(DtcKind.STORED, DtcKind.PENDING), c.codes.map { it.kind })
+        var late = true; r.sim.override = { if (it == "0A") { if (late) { late = false; "7E80447010430" } else "7E8044A010430" } else null }
+        val d = r.e.scanCodes(); assertEquals("a late answer is asked for again", "P0430", d.codes.single { it.kind == DtcKind.PERMANENT }.code); assertTrue(DtcKind.PERMANENT !in d.unanswered)
+    }
+    @Test fun aRepeatedAnswerNeverBecomesAReading() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(3000); r.sim.override = { if (it.startsWith("01")) "7E804410C0FA0\r7E803410D20" else null }
+        advanceTimeBy(100); val n = r.ev.count { it is EngineEvent.Reading }; advanceTimeBy(3000); assertEquals(n, r.ev.count { it is EngineEvent.Reading })
+    }
     @Test fun codeScanWhileDisconnectedFails() = runTest {
         val r = Rig(this) { SimAdapter(it, linkUp = false) }; r.e.start { r.sim }; advanceTimeBy(500)
         assertTrue(runCatching { r.e.scanCodes() }.isFailure)
