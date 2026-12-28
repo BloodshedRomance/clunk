@@ -58,6 +58,9 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private val tasks = Channel<Task>(Channel.UNLIMITED)
     @Volatile var savedProtocol: Char? = null
     @Volatile var speed = PollSpeed.FAST
+    /** The most sensors this adapter takes in one request. Some freeze on six, so that is learned and kept. */
+    @Volatile var batchCap = 6
+    @Volatile var onBatchCap: (Int) -> Unit = {}
     /** Told when repeated quick drops made the engine slow down by itself. */
     @Volatile var onSlower: (PollSpeed) -> Unit = {}
 
@@ -83,7 +86,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     private suspend fun run(open: () -> Transport) {
         var attempt = 0; var quickDrops = 0; var upAt = 0L; var used = speed
         while (true) {
-            var t: Transport? = null; var why: String; var up = false; var elm: Elm327? = null; var before = 0
+            var t: Transport? = null; var why: String; var up = false; var elm: Elm327? = null; var before = 0; var tooMany = false
             _link.value = Link.Connecting(++attempt)
             try {
                 t = open(); t.open()
@@ -105,13 +108,14 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                 }
             } catch (e: CancellationException) { t?.close(); if (up) down("Stopped"); throw e
             } catch (e: BlockedException) { why = e.message!!; t?.close(); _link.value = Link.Blocked(why); kick.receive(); continue
-            } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName }
+            } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName
+                if (e is AdapterFroze && up && (elm?.lastBatch ?: 0) > SAFE_BATCH) { tooMany = true; batchCap = SAFE_BATCH; onBatchCap(SAFE_BATCH) } }
             t?.close()
             if (up) {
                 val ms = clock() - upAt
                 down("$why (after ${ms / 1000} s and ${(elm?.requests ?: 0) - before} requests at ${used.label.lowercase()} speed)")
                 // One quick drop can be a key turned off or a phone carried away. Two in a row look like an overworked adapter.
-                if (ms >= QUICK_DROP_MS) quickDrops = 0 else if (++quickDrops >= 2) { quickDrops = 0
+                if (ms >= QUICK_DROP_MS || tooMany) quickDrops = 0 else if (++quickDrops >= 2) { quickDrops = 0
                     if (speed == used) speed.slower?.let { speed = it; onSlower(it) } }
             }
             val wait = longArrayOf(1000, 2000, 4000, 8000, 15000)[minOf(attempt, 4)]
@@ -139,7 +143,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
             val visible = pids(visibleBy.values.flatten())
             // With nothing to read, ask for engine speed once in a while so a dropped link is still noticed.
             val log = pids(logged).ifEmpty { if (visible.isEmpty()) setOf(0x0C) else emptySet() }
-            val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, minOf(pace.batch, elm.maxBatch(info)))
+            val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, minOf(pace.batch, batchCap, elm.maxBatch(info)))
             val shown = visibleBy.values.flatten().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
             for (k in extra.next(clock(), shown, kept, { Pace.MEDIUM }, 1)) {
                 val s = cat.getValue(k); extra.asked(listOf(k), clock()); val d = elm.readCustom(s.custom!!, info); extra.result(k, d != null)
@@ -171,7 +175,8 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     }
 
     companion object { /** How long every request must fail before the connection counts as lost. */ const val GIVE_UP_MS = 10_000L
-        const val QUICK_DROP_MS = 60_000L }
+        const val QUICK_DROP_MS = 60_000L
+        const val SAFE_BATCH = 3 }
 
     private suspend fun publish(s: Sample) { live.add(s); _events.emit(EngineEvent.Reading(s)) }
 }

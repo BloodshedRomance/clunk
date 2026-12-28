@@ -76,12 +76,13 @@ class Core(private val app: Application) {
     private var idleSince = 0L
 
     init {
+        engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.look = dev.obdash.render.Colors.Look.entries.firstOrNull { it.name == settings.now.look } ?: dev.obdash.render.Colors.Look.DARK
         scope.launch {
             if (dao.dashboardsNow().isEmpty()) dao.addAll(Presets.ram().mapIndexed { i, (n, w) -> Dashboard.of(n, i, w) })
         }
-        scope.launch { settings.flow.collect { engine.speed = it.speed; recorder.autoLog = it.autoLog; recorder.keys = it.logged; recorder.logEvery = it.dataLog; Sensors.setCustom(it.custom); logTargets() } }
+        scope.launch { settings.flow.collect { engine.speed = it.speed; engine.batchCap = it.batchCap; recorder.autoLog = it.autoLog; recorder.keys = it.logged; recorder.logEvery = it.dataLog; Sensors.setCustom(it.custom); logTargets() } }
         scope.launch { dao.dashboards().collect { l -> warnings = l.flatMap { it.parsed() }.filter { it.warnLow != null || it.warnHigh != null }; logTargets() } }
         scope.launch { recorder.current.collect { logTargets() } }
         scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); if (ev is EngineEvent.Up) logTargets(); recorder.on(ev); if (ev is EngineEvent.Reading) react(ev.sample) } }

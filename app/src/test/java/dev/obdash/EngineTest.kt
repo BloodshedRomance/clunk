@@ -54,6 +54,11 @@ class EngineTest {
         assertFalse(once); assertEquals(resets + 1, r.sim.sent.count { it == "ATZ" }); assertTrue(r.e.link.value is Link.Connected); assertTrue(r.samples("010C").size > n + 3)
         assertTrue(r.ev.filterIsInstance<EngineEvent.Down>().single().why.contains("restarted by itself")); assertEquals(PollSpeed.NORMAL, r.e.speed)
     }
+    @Test fun learnsThatAnAdapterFreezesOnBigRequests() = runTest {
+        val r = Rig(this) { SimAdapter(it).apply { freezesAbove = 3 } }; val caps = mutableListOf<Int>(); r.e.onBatchCap = { caps += it }; r.e.show("p", ram); r.e.start { r.sim }; advanceTimeBy(60_000)
+        assertEquals(listOf(3), caps); assertEquals("only one freeze", 1, r.ev.count { it is EngineEvent.Down }); assertEquals("speed is not to blame", PollSpeed.FAST, r.e.speed)
+        assertTrue(r.e.link.value is Link.Connected); val n = r.sim.sent.size; advanceTimeBy(5000); assertTrue(r.sim.sent.drop(n).any { it.length == 8 }); assertTrue(r.sim.sent.drop(n).none { it.length > 8 })
+    }
     @Test fun believesTheEngineComputer() = runTest {
         val r = Rig(this) { SimAdapter(it, twoModules = true) }; r.e.show("p", setOf("010C")); r.e.start { r.sim }; advanceTimeBy(4000)
         assertTrue(r.samples("010C").isNotEmpty()); assertTrue(r.samples("010C").all { it.value < 5000 })

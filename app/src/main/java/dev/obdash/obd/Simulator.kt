@@ -33,13 +33,15 @@ class SimAdapter(
     private val pids = listOf(0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x13, 0x14, 0x15,
         0x18, 0x19, 0x1C, 0x1F, 0x20, 0x21, 0x2F, 0x31, 0x33, 0x3C, 0x3D, 0x40, 0x42)
 
-    override suspend fun open() { if (!linkUp) throw IOException("Simulated adapter is off"); incoming = Channel(Channel.UNLIMITED); echo = true }
+    override suspend fun open() { if (!linkUp) throw IOException("Simulated adapter is off"); incoming = Channel(Channel.UNLIMITED); echo = true; frozen = false }
     override fun close() { incoming.close() }
     fun drop() { linkUp = false; incoming.close(LinkLost("Simulated link drop")) }
 
     override suspend fun send(text: String) {
         if (!linkUp) throw LinkLost("Simulated link drop")
         val cmd = text.trim(); sent += cmd
+        if (cmd.startsWith("01") && (cmd.length - 2) / 2 > freezesAbove) frozen = true
+        if (frozen) return
         delay(latencyMs)
         val body = override?.invoke(cmd) ?: answer(cmd)
         if (linkUp) incoming.trySend((if (echo && cmd.isNotEmpty()) "$cmd\r" else "") + body + "\r\r>")
@@ -79,6 +81,8 @@ class SimAdapter(
         return s
     }
 
+    /** Like some cheap adapters: hangs for good when asked for more than this many at once. */
+    @Volatile var freezesAbove = 99; private var frozen = false
     @Volatile var cleared = false
     @Volatile var engineOff = false
     private fun monitor(m: Int): String {

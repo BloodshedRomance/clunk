@@ -17,7 +17,9 @@ interface Transport {
     fun close()
 }
 
-class LinkLost(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class LinkLost(message: String, cause: Throwable? = null) : IOException(message, cause)
+/** Bluetooth is still there but the adapter no longer reacts at all. */
+class AdapterFroze(cause: Throwable) : LinkLost("Adapter stopped answering", cause)
 /** The adapter lost power for a moment: it announced itself without being asked and has forgotten its settings. */
 class AdapterRestarted : IOException("Adapter restarted by itself, check that it sits firmly")
 class NotAnElm(message: String) : IOException(message)
@@ -59,6 +61,8 @@ class Elm327(private val t: Transport) {
     /** Rest between an answer and the next request. */
     @Volatile var pauseMs = 0L
     var requests = 0; private set
+    /** How many sensors the latest reading request asked for. */
+    var lastBatch = 0; private set
     private val buf = StringBuilder()
     var protocol: Char = '0'; private set
     var adapterId = ""; private set
@@ -84,7 +88,7 @@ class Elm327(private val t: Transport) {
         } catch (e: TimeoutCancellationException) {
             // Stop whatever it is doing and swallow the late answer, so it cannot be taken for the next one.
             t.send("\r")
-            try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw LinkLost("Adapter stopped answering", e2) }
+            try { readPrompt(6000) } catch (e2: TimeoutCancellationException) { throw AdapterFroze(e2) }
             "STOPPED"
         }
     }
@@ -145,7 +149,7 @@ class Elm327(private val t: Transport) {
 
     /** Reads PIDs. Missing ones are simply absent from the map. */
     suspend fun read(pids: List<Int>, info: AdapterInfo): Pair<Map<Int, IntArray>, Reply> {
-        val oneEcu = info.ecus.size == 1
+        val oneEcu = info.ecus.size == 1; lastBatch = pids.size
         // A trailing 1 tells the adapter to stop listening after one frame instead of waiting out its timer.
         val suffix = if (pids.size == 1 && oneEcu && suffixOk) "1" else ""
         val cmd = "01" + pids.joinToString("") { "%02X".format(it) } + suffix
