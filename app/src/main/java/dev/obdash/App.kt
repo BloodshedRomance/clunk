@@ -20,6 +20,7 @@ import dev.obdash.data.DataLog
 import dev.obdash.data.DownloadsSink
 import dev.obdash.data.RunRow
 import dev.obdash.data.Upload
+import dev.obdash.data.Vehicle
 import dev.obdash.data.Vin
 import dev.obdash.data.VehicleStore
 import dev.obdash.obd.Alarms
@@ -66,7 +67,7 @@ class Core(private val app: Application) {
     val dao = Db.open(app).dao()
     val vehicles = VehicleStore(app)
     /** The vehicle in use, by [dev.obdash.data.Vehicle.title]. The demo is not anyone's vehicle, so it has none. */
-    fun vehicleTitle() = if (_demo.value) "" else vehicles.get(settings.now.vehicle)?.title.orEmpty()
+    fun vehicleTitle() = if (_demo.value) "" else vehicles.get(settings.now.vehicle)?.let { if (it.temporary) "${it.title.ifEmpty { "Vehicle" }} (temporary)" else it.title }.orEmpty()
     /** The dashboards of the vehicle in use. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val pages = settings.flow.map { it.vehicle }.distinctUntilChanged().flatMapLatest { dao.dashboards(it) }
@@ -96,12 +97,18 @@ class Core(private val app: Application) {
     private var finding: kotlinx.coroutines.Job? = null
     private val _offer = kotlinx.coroutines.flow.MutableStateFlow<Offer?>(null); val offer: kotlinx.coroutines.flow.StateFlow<Offer?> = _offer
     private val firstRun = !vehicles.saved
+    /** Forgets temporary vehicles left from the last run, before anything reads the settings. Returns whose dashboards to delete. */
+    private fun dropTemporary(): List<Long> { val l = vehicles.flow.value; val stay = l.firstOrNull { !it.temporary } ?: return emptyList()
+        return l.filter { it.temporary }.map { t -> if (settings.now.vehicle == t.id) settings.useVehicle(l.firstOrNull { it.id == t.back && !it.temporary }?.id ?: stay.id)
+            vehicles.remove(t.id); settings.dropVehicle(t.id); t.id } }
     init {
+        val gone = dropTemporary()
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
         loadSearch(); dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.use(settings.now)
         scope.launch {
+            gone.forEach { dao.deleteDashboards(it) }
             if (!settings.throttleAdded) { for (d in dao.dashboardsNow()) Presets.addThrottle(d.name, d.parsed())?.let { dao.save(Dashboard.of(d.name, d.position, it, d.id, d.vehicle)) }; settings.throttleAdded = true }
             val v = settings.now.vehicle; val had = dao.dashboardsNow(v)
             // Someone updating from before vehicles existed keeps everything, under the name of the setup they had.
@@ -191,17 +198,32 @@ class Core(private val app: Application) {
     private val moving = Mutex()
     suspend fun switchVehicle(id: Long): Unit = moving.withLock {
         if (id == settings.now.vehicle || vehicles.get(id) == null) return
+        val left = vehicles.get(settings.now.vehicle)?.takeIf { it.temporary }
         recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle(); _offer.value = null; loadSearch()
         if (dao.dashboardsNow(id).isEmpty()) { settings.fit = true; startingPage(id) }
+        left?.let { vehicles.remove(it.id); dao.deleteDashboards(it.id); settings.dropVehicle(it.id) }
         if (settings.now.adapter != null) { connect(); ensureRunning() }
     }
-    suspend fun addVehicle(name: String) { val id = vehicles.add(name); startingPage(id); settings.newVehicle(id); switchVehicle(id) }
+    /** What to ask after [vin] was read while [vehicle] was in use. [saved] is another vehicle that already has this VIN; [fresh] means saving adds a vehicle, because this one has another VIN. */
+    data class VinFound(val vin: String, val vehicle: Long, val saved: Vehicle?, val fresh: Boolean)
+    /** Null if the vehicle in use already has this VIN. */
+    fun vinFound(vin: String): VinFound? { val v = vehicles.get(settings.now.vehicle) ?: return null
+        return if (v.vin == vin) null else VinFound(vin, v.id, vehicles.flow.value.firstOrNull { it.vin == vin }, v.vin.isNotEmpty()) }
+    /** The person confirmed the vehicle and wants to keep it. */
+    suspend fun saveVin(f: VinFound) { if (settings.now.vehicle != f.vehicle) return
+        if (f.saved != null) switchVehicle(f.saved.id) else if (f.fresh) addVehicle(Vin.summary(f.vin).orEmpty(), f.vin) else vehicles.update(f.vehicle) { it.withVin(f.vin) } }
+    /** The person confirmed the vehicle but does not want to keep it. */
+    suspend fun borrowVehicle(f: VinFound) { if (settings.now.vehicle != f.vehicle) return
+        addVehicle(Vin.summary(f.vin).orEmpty(), f.vin, vehicles.get(f.vehicle)?.back ?: f.vehicle) }
+    /** Turns the temporary vehicle into a saved one, with everything changed on it since. */
+    fun keepVehicle(id: Long) = vehicles.update(id) { it.copy(back = null) }
+    suspend fun addVehicle(name: String, vin: String = "", back: Long? = null) { val id = vehicles.add(name, vin = vin, back = back); startingPage(id); settings.newVehicle(id); switchVehicle(id) }
     /** Asks NHTSA which recalls it lists for this model, and leaves them with the vehicle. Only ever started by the person. The service is slow, so it carries on if they leave the page. */
     suspend fun checkRecalls(id: Long, m: dev.obdash.data.Model) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { val l = dev.obdash.data.Recalls.find(m)
         vehicles.update(id) { if (it.model == m) it.copy(recalls = l, checked = System.currentTimeMillis()) else it } }
     /** Deletes a vehicle with its dashboards. Recordings are kept. The last one cannot be deleted. */
     suspend fun deleteVehicle(id: Long) {
-        val other = vehicles.flow.value.firstOrNull { it.id != id } ?: return
+        val l = vehicles.flow.value; val other = l.firstOrNull { it.id != id && !it.temporary && it.id == vehicles.get(id)?.back } ?: l.firstOrNull { it.id != id && !it.temporary } ?: return
         if (id == settings.now.vehicle) switchVehicle(other.id)
         vehicles.remove(id); dao.deleteDashboards(id); settings.dropVehicle(id)
     }

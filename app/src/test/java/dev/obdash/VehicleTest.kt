@@ -59,4 +59,27 @@ class VehicleTest {
         core.setDemo(true); wait("demo") { core.demo.value }; assertEquals("the demo is nobody's vehicle", "", core.vehicleTitle()); core.setDemo(false); wait("no demo") { !core.demo.value }
         assertEquals("Drive", dev.obdash.car.named("", "Drive")); assertEquals("Van · Drive", dev.obdash.car.named("Van", "Drive")); assertEquals("Ram 4.7L", dev.obdash.car.named("Ram 4.7L", "Ram 4.7L"))
     }
+
+    @Test fun aVinIsConfirmedThenSavedOrBorrowed() {
+        val core = ApplicationProvider.getApplicationContext<App>().core
+        fun pages(v: Long) = runBlocking { core.dao.dashboardsNow(v) }
+        wait("starting pages") { pages(1).size == 5 }
+        val mine = "1M8GDM9AXKP042788"; val other = "1D7HA18P17S000000"
+        val first = core.vinFound(mine)!!; assertEquals("asking saves nothing", "", core.vehicles.get(1)!!.vin); assertFalse(first.fresh)
+        runBlocking { core.saveVin(first) }; assertEquals(mine, core.vehicles.get(1)!!.vin); assertEquals("no second vehicle", 1, core.vehicles.flow.value.size); assertNull("already known", core.vinFound(mine))
+
+        // Temporary: its own pages, and nothing of it is left after going back.
+        val f = core.vinFound(other)!!; assertTrue(f.fresh); runBlocking { core.borrowVehicle(f) }; val t = core.settings.now.vehicle
+        assertNotEquals(1L, t); assertEquals("2007 Dodge (temporary)", core.vehicleTitle()); assertEquals(5, pages(t).size); assertEquals("mine is untouched", mine, core.vehicles.get(1)!!.vin)
+        assertEquals("a saved one is recognized", 1L, core.vinFound(mine)!!.saved!!.id); runBlocking { core.saveVin(core.vinFound(mine)!!) }
+        assertEquals(1L, core.settings.now.vehicle); assertNull(core.vehicles.get(t)); assertTrue(pages(t).isEmpty()); assertEquals(5, pages(1).size)
+
+        // Kept after all: it stays when switching.
+        runBlocking { core.borrowVehicle(core.vinFound(other)!!) }; val k = core.settings.now.vehicle; core.keepVehicle(k); assertEquals("2007 Dodge", core.vehicleTitle())
+        runBlocking { core.switchVehicle(1) }; assertEquals(other, core.vehicles.get(k)!!.vin); assertEquals(5, pages(k).size); runBlocking { core.deleteVehicle(k) }
+
+        // Restarting the app forgets a temporary one and goes back.
+        runBlocking { core.borrowVehicle(core.vinFound(other)!!) }; val r = core.settings.now.vehicle; runBlocking { core.deleteVehicle(1) }; assertNotNull("the only saved one stays", core.vehicles.get(1))
+        val again = Core(ApplicationProvider.getApplicationContext()); assertEquals(1L, again.settings.now.vehicle); assertNull(again.vehicles.get(r)); assertEquals(mine, again.vehicles.get(1)!!.vin); wait("pages gone") { pages(r).isEmpty() }; assertEquals(5, pages(1).size)
+    }
 }

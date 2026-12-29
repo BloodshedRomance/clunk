@@ -42,12 +42,13 @@ fun VehiclesScreen(core: Core, back: () -> Unit) {
         Text("Optional. Each vehicle keeps its own dashboards, adapter and custom sensors.", color = Ink2, fontSize = 13.sp)
         for (v in list) { val on = v.id == p.vehicle
             Card(Modifier.clickable(enabled = !on) { core.launch { core.switchVehicle(v.id) } }) {
-                Text(v.name.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
+                Text(v.title.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
+                if (v.temporary) Text("Temporary. Forgotten when you use another vehicle or CLUNK restarts.", color = Warn, fontSize = 13.sp)
                 Text(listOfNotNull(if (on && list.size > 1) "In use now" else if (!on) "Tap to use" else null, v.details).joinToString(" · ").ifEmpty { "No details yet" }, color = Ink2, fontSize = 13.sp)
                 val n = v.openRecalls.size; if (n > 0) Row(Modifier.clickable(enabled = on) { scope.launch { scroll.animateScrollTo(recallsAt) } }.padding(vertical = 8.dp)) {
                     Text("⚠ " + issued(n), color = Warn, modifier = Modifier.weight(1f)); if (on) Text("Check", color = Accent) }
-                Row { TextButton({ renaming = v }) { Text("Rename") }
-                    if (list.size > 1) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
+                Row { if (v.temporary) TextButton({ core.keepVehicle(v.id) }) { Text("Keep it") }; TextButton({ renaming = v }) { Text("Rename") }
+                    if (list.any { it.id != v.id && !it.temporary }) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
             } }
         TextButton({ adding = true }) { Text("Add a vehicle") }
         list.firstOrNull { it.id == p.vehicle }?.let { v -> key(v.id) { VinCard(core, v) { scope.launch { scroll.animateScrollTo(recallsAt) } }
@@ -86,19 +87,35 @@ private fun RecallCard(core: Core, v: Vehicle, on: Boolean) {
         if (done > 0) TextButton({ all = !all }) { Text(if (all) "Hide the $done settled" else "Show the $done settled") } }
 }
 
+/** Nothing is saved until one of these is chosen. */
+@Composable
+private fun VinDialog(core: Core, f: Core.VinFound, v: Vehicle, close: () -> Unit) {
+    AlertDialog(close, { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (f.saved != null) TextButton({ close(); core.launch { core.saveVin(f) } }) { Text("Yes, use ${f.saved.title.ifEmpty { "it" }}") } else {
+            TextButton({ close(); core.launch { core.saveVin(f) } }) { Text("Yes, save it") }
+            TextButton({ close(); core.launch { core.borrowVehicle(f) } }) { Text("Yes, use it temporarily") } }
+        TextButton(close) { Text("No, wrong vehicle", color = Ink2) } } },
+        title = { Text("Is this the right vehicle?") }, text = { Column {
+            Text(f.saved?.title?.ifEmpty { null } ?: Vin.summary(f.vin) ?: "Year and maker unknown", color = Ink, fontSize = 18.sp); Text(f.vin, color = Ink2)
+            Spacer(Modifier.height(10.dp))
+            Text(if (f.saved != null) "You already saved this vehicle." else (if (f.fresh) "Save adds it as a new vehicle, because ${v.title.ifEmpty { "this one" }} has a different VIN." else "Save puts the VIN on ${v.title.ifEmpty { "the vehicle in use" }}.") +
+                " Temporary gives it its own dashboards, and forgets it when you use another vehicle or CLUNK restarts.", color = Ink2, fontSize = 13.sp) } })
+}
+
 @Composable
 private fun VinCard(core: Core, v: Vehicle, showRecalls: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope()
     val p by core.settings.flow.collectAsStateWithLifecycle()
-    var text by remember(v.vin) { mutableStateOf(v.vin) }; var note by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var found by remember { mutableStateOf<String?>(null) }; var checking by remember { mutableStateOf(false) }
+    var text by remember(v.vin) { mutableStateOf(v.vin) }; var note by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var found by remember { mutableStateOf<String?>(null) }; var checking by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf<Core.VinFound?>(null) }
     fun save(vin: String) { core.vehicles.update(v.id) { it.withVin(vin) } }
     fun work(what: String, f: suspend () -> Unit) { busy = true; note = null; scope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { note = "$what: ${e.message ?: "no answer"}" } finally { busy = false } } }
+    ask?.let { f -> VinDialog(core, f, v) { ask = null } }
     Card { Text("VIN", color = Ink); Text("Stays on this device. It is never put in recordings, log files or uploads.", color = Ink2, fontSize = 13.sp)
         OutlinedTextField(text, { text = Vin.clean(it).take(17); found = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read it or type it") })
         val why = if (text.isEmpty()) null else Vin.problem(text)
         Text(why ?: Vin.summary(text) ?: if (text.isEmpty()) "Older vehicles may not report one." else "Looks valid.", color = if (why != null) Warn else Ink2, fontSize = 13.sp)
         Row {
-            TextButton({ work("Could not read it") { val s = core.engine.readVin(); if (s == null) note = "This vehicle did not report a VIN. You can type it in instead." else { text = s; if (Vin.problem(s) == null) save(s) } } }, enabled = !busy && !demo && link is Link.Connected) { Text("Read VIN") }
+            TextButton({ work("Could not read it") { val s = core.engine.readVin(); if (s == null) note = "This vehicle did not report a VIN. You can type it in instead." else if (Vin.problem(s) != null) text = s else { ask = core.vinFound(s); if (ask == null) { text = s; note = "This is the VIN saved for this vehicle." } } } }, enabled = !busy && !demo && link is Link.Connected) { Text("Read VIN") }
             if (text != v.vin) TextButton({ save(text) }, enabled = why == null) { Text(if (text.isEmpty()) "Forget it" else "Save") }
         }
         if (demo) Text("Not available in demo mode.", color = Ink2, fontSize = 13.sp) else if (link !is Link.Connected) Text("Connect to the vehicle to read it.", color = Ink2, fontSize = 13.sp)
