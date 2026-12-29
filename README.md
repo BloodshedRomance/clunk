@@ -59,9 +59,16 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 - **US units by default** (mph, miles, gallons, MPG, psi, °F, and °C for catalysts). Each can be changed under Settings > Units.
 
 ### Android Auto
-The same dashboards on the car screen, full size or beside your music, with page and record buttons. It has run on two real car radios, using a private Google Play test copy. The APK from GitHub does not appear on a real radio; see [the limits](#android-auto-limits).
+CLUNK has two car screens, built from the same code:
 
-![The Data page as CLUNK draws it for Android Auto, with readings from the drive](docs/android-auto.png)
+- **Tiles, the current version.** Your dashboards as Google's own grid of tiles, with the dials drawn inside them. This is the version going to Google Play. It works in Google's car simulator but has not been on a real radio yet.
+- **Full dials, the goal.** Whole dashboards drawn across the car screen, full size or beside your music. It has run on two real car radios from a private Google Play test. Google only allows this kind of screen for navigation apps, so it stays private unless Google approves it for CLUNK.
+
+The APK from GitHub does not appear on a real radio; see [the limits](#android-auto-limits).
+
+![The full dials version of the Data page for Android Auto, with readings from the drive](docs/android-auto.png)
+
+*The full dials version. The tiles look different.*
 
 ## Install the OBD2 app
 You need:
@@ -99,7 +106,8 @@ Turn it on under Settings > Data log. It then records continuously from engine s
 
 ## Android Auto limits
 - **The GitHub version does not show up on car radios:** Google only shows apps like this on a real car screen when they come from a trusted source such as Google Play, and CLUNK is not publicly there yet. "Unknown sources" in Android Auto's developer settings is enough for Google's simulator (Desktop Head Unit), but not for a real car.
-- **One spot with maps:** CLUNK is registered as a navigation app, because that is the kind allowed to draw its own gauges. So CLUNK or a map can sit beside your music, but not both at once.
+- **Why there are two versions:** only navigation apps may draw freely on the car screen, and CLUNK does not navigate. The public version is registered as an IoT app instead, which has to use Google's tiles.
+- **One spot with maps:** the full dials version counts as a navigation app, so it or a map can sit beside your music, but not both at once.
 
 ## Rules the code keeps
 - `ReadOnly` in `Elm327.kt` lists every command ordinary code can send. Clearing codes (mode 04) is not on it: `clearCodes()` is the only way, it needs a confirmation, saves a scan first and refuses unless the engine is confirmed off.
@@ -111,15 +119,21 @@ Turn it on under Settings > Data log. It then records continuously from engine s
 
 ## Build
     export JAVA_HOME=/path/to/jdk-21
-    ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-    ./gradlew :app:testDebugUnitTest :app:lintDebug
-    ./gradlew :app:bundleRelease        # app/build/outputs/bundle/release/app-release.aab, for Google Play
+    ./gradlew :app:assembleDebug        # app/build/outputs/apk/{tiles,dials}/debug/
+    ./gradlew :app:testDialsDebugUnitTest :app:lintDialsRelease :app:lintTilesRelease
+    ./gradlew :app:bundleRelease        # app/build/outputs/bundle/{tilesRelease,dialsRelease}/, for Google Play
+
+`tiles` is the public version and `dials` the full dials version. They differ only in the car screen and the names below.
 
 Needs JDK 21 and the Android SDK with platform 37.2 and build tools 37.0.0. Put the path to the SDK in `local.properties` as `sdk.dir`.
 
 Release builds only accept Google's Android Auto app as the host; its keys are listed in `res/values/hosts.xml`. They are signed with a key kept outside the project, named in `~/Android/keys/clunk-release.properties`; without that file they come out unsigned.
 
-The package id is `dev.obdash`, from before the app had a name.
+Package ids:
+- `com.bloodshedromance.clunk`: tiles, on Google Play
+- `com.bloodshedromance.clunk.dials`: full dials, on Google Play
+- `dev.obdash`: the APK on GitHub, which is a debug build of the dials version. The name is from before the app had one.
+- `dev.obdash.tiles`: a debug build of the tiles version
 
 ## Layout
 - `obd/` no Android code: sensor table, reply parser, ELM327 session, polling order, reconnect loop, simulated truck
