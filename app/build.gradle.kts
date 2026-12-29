@@ -18,8 +18,8 @@ android {
         applicationId = "dev.obdash"
         minSdk = 31
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.5.0-beta"
+        versionCode = 19
+        versionName = "0.5.1-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

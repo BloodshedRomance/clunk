@@ -217,6 +217,7 @@ class Core(private val app: Application) {
 
     /** A screen that shows readings came up. Starts the background connection, which outlives the screen while needed. */
     fun attach(who: String) {
+        engine.present(who, true)
         users.value += who
         if (settings.now.adapter != null || _demo.value) ensureRunning()
     }
@@ -232,7 +233,7 @@ class Core(private val app: Application) {
         if (!alive) keeper = scope.launch { connect(); while (stillNeeded()) { tick(); delay(1000) }; gps.set(false); disconnect() }
         if (startService && Bt.hasPermission(app)) ObdService.start(app)
     }
-    fun detach(who: String) { users.value -= who; engine.show(who, emptySet()) }
+    fun detach(who: String) { users.value -= who; engine.present(who, false) }
 
     private suspend fun connect() = lock.withLock {
         recorder.demo = _demo.value

@@ -185,4 +185,13 @@ class EngineTest {
         val r = Rig(this) { SimAdapter(it, linkUp = false) }; r.e.start { r.sim }; advanceTimeBy(500)
         assertTrue(runCatching { r.e.scanCodes() }.isFailure)
     }
+
+    /** Leaving the app and coming back used to leave every dial but the engine speed frozen. */
+    @Test fun `a screen that comes back is read for again without asking`() = runTest {
+        val r = Rig(this) { SimAdapter(it) }; r.e.show("p", setOf("0105")); r.e.start { r.sim }; advanceTimeBy(5000)
+        fun coolant() = r.samples("0105").size
+        assertTrue(coolant() > 0)
+        r.e.present("p", false); advanceTimeBy(2000); val left = coolant(); advanceTimeBy(20_000); assertEquals(left, coolant())
+        r.e.present("p", true); advanceTimeBy(20_000); assertTrue(coolant() > left); r.e.stop()
+    }
 }
