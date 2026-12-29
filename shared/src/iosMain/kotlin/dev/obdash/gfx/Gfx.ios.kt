@@ -20,6 +20,9 @@ private val narrowStyle = FontStyle(org.jetbrains.skia.FontWeight.BOLD, FontWidt
 private val narrow: Face? by lazy { FontMgr.default.matchFamilyStyle(FAMILY, narrowStyle) }
 private val spare = HashMap<Char, Face?>()
 
+/** Font.measureTextWidth gives wrong widths on iOS (skiko 0.156.1), so the letters are added up. */
+private fun Font.wide(s: String): Float = getWidths(getStringGlyphs(s)).sum()
+
 actual class Paint {
     internal val a = org.jetbrains.skia.Paint().apply { isAntiAlias = true }
     actual var style = Style.FILL; set(v) { field = v; a.mode = if (v == Style.FILL) PaintMode.FILL else PaintMode.STROKE }
@@ -31,7 +34,7 @@ actual class Paint {
     actual var textSize = 12f
     actual var textSkewX = 0f
     actual var textAlign = Align.LEFT
-    actual fun measureText(s: String): Float = runs(s).sumOf { (t, f) -> f.measureTextWidth(t).toDouble() }.toFloat()
+    actual fun measureText(s: String): Float = runs(s).sumOf { (t, f) -> f.wide(t).toDouble() }.toFloat()
 
     private val fonts = HashMap<Face?, Font>()
     private fun font(f: Face?) = fonts.getOrPut(f) { Font(f, textSize).apply { isSubpixel = true } }.also { it.size = textSize; it.skewX = textSkewX }
@@ -72,7 +75,7 @@ actual class Canvas(private val c: org.jetbrains.skia.Canvas) {
     actual fun drawPath(path: Path, p: Paint) { path.shape().let { c.drawPath(it, p.a); it.close() } }
     actual fun drawText(s: String, x: Float, y: Float, p: Paint) {
         val runs = p.runs(s); var at = x - when (p.textAlign) { Paint.Align.LEFT -> 0f; Paint.Align.CENTER -> p.measureText(s) / 2; Paint.Align.RIGHT -> p.measureText(s) }
-        for ((t, f) in runs) { c.drawString(t, at, y, f, p.a); at += f.measureTextWidth(t) }
+        for ((t, f) in runs) { c.drawString(t, at, y, f, p.a); at += f.wide(t) }
     }
     actual fun save() = c.save()
     actual fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean { c.clipRect(Rect(l, t, r, b)); return true }
