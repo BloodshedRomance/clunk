@@ -75,6 +75,11 @@ object Colors {
 interface Source {
     fun window(key: String, from: Long, to: Long): List<Pair<Long, Double>>
     fun at(key: String, time: Long): Pair<Long, Double>?
+    /** What to show for [s] at that time: its last reading, or the average up to then for a sensor that is averaged. */
+    fun show(s: Sensor, time: Long): Pair<Long, Double>? { val last = at(s.key, time) ?: return null; if (s.averageMs == 0L) return last
+        return s.averaged(window(s.key, last.first - s.averageMs, last.first)).lastOrNull { it.first <= last.first && !it.second.isNaN() } ?: last }
+    /** The line to draw for [s], averaged the same way. */
+    fun line(s: Sensor, from: Long, to: Long): List<Pair<Long, Double>> = s.averaged(window(s.key, from - s.averageMs, to))
 }
 
 class LiveSource(private val s: LiveStore) : Source {
@@ -151,7 +156,7 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
     private class Shown(val value: Double?, val stale: Boolean, val note: String?)
 
     private fun shown(s: Sensor, f: Frame): Shown {
-        val r = f.source.at(s.key, f.cursor ?: f.now)
+        val r = f.source.show(s, f.cursor ?: f.now)
         if (r == null) return Shown(null, true, if (f.cursor != null) "No data here" else if (f.supported != null && !s.availableOn(f.supported, f.catalog)) "Not supported" else "No data yet")
         // Slow sensors are read far apart on purpose, so in a recording the last reading stands until the next one.
         if (f.cursor != null) { val old = f.cursor - r.first; return if (old > maxOf(staleAfter(s), if (s.pace == Pace.SLOW || s.pace == Pace.RARE) 30_000L else 0L)) Shown(r.second, true, age(old)) else Shown(r.second, false, null) }
@@ -404,8 +409,10 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
     }
 
     private fun chart(c: Canvas, r: RectF, own: Widget, all: List<Sensor>, f: Frame) {
-        // One axis: only sensors that share the first one's unit are drawn together.
-        val ss = all.filter { it.unit == all[0].unit }.take(3); val s0 = ss[0]; val u = own.shown(s0); val w = own.copy(unit = u)
+        // Sensors in the first one's unit use the scale on the left, which the widget's settings belong to. One other unit gets its usual range on the right.
+        val units = all.map { it.unit }.distinct().take(2); val ss = all.filter { it.unit in units }.take(3); val s0 = ss[0]; val u = own.shown(s0); val w = own.copy(unit = u)
+        val s2 = ss.firstOrNull { it.unit != s0.unit }; val w2 = s2?.let { Widget(own.id, own.kind, listOf(it.key), own.portrait, own.landscape).run { copy(unit = shown(it)) } }
+        fun of(s: Sensor) = if (w2 == null || s.unit == s0.unit) w else w2
         val pad = 8 * dp; val fs = (r.height() * .09f).coerceIn(11 * dp, 16 * dp); val colors = Colors.forSensors(ss, w.color)
         val lo = w.low(s0); val hi = w.high(s0)
         var x = r.left + pad; val ty = r.top + pad + fs * .8f; val span = f.spanMs ?: (w.seconds * 1000L)
@@ -413,9 +420,9 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         w.title?.takeIf { it.isNotBlank() }?.let { x += fit(c, it, x, ty, r.width() * .3f, fs, Colors.INK2, Paint.Align.LEFT) + 10 * dp }
         val each = (r.right - pad - x) / ss.size
         ss.forEachIndexed { i, s ->
-            val sh = f.summary?.let { Shown(null, false, it(s)) } ?: shown(s, f); val warn = sh.value != null && !sh.stale && w.warns(sh.value); warned = warned || warn
+            val sh = f.summary?.let { Shown(null, false, it(s)) } ?: shown(s, f); val warn = sh.value != null && !sh.stale && of(s).warns(sh.value); warned = warned || warn
             p.style = Paint.Style.FILL; p.color = colors[i]; c.drawCircle(x + 4 * dp, ty - fs * .35f, 4 * dp, p)
-            val v = if (sh.value == null) sh.note!! else num(w, s, sh.value) + " " + u
+            val v = if (sh.value == null) sh.note!! else num(of(s), s, sh.value) + " " + of(s).shown(s)
             val lw = fit(c, s.short, x + 12 * dp, ty, each * .5f, fs, Colors.INK2, Paint.Align.LEFT)
             val vw = fit(c, (if (warn) "⚠ " else "") + v, x + 17 * dp + lw, ty, each - 22 * dp - lw, fs, if (warn) Colors.WARN else if (sh.stale) Colors.INK2 else Colors.INK, Paint.Align.LEFT)
             if (sh.stale && sh.value != null) fit(c, sh.note!!, x + 22 * dp + lw + vw, ty, each - 24 * dp - lw - vw, fs * .85f, Colors.WARN, Paint.Align.LEFT)
@@ -424,16 +431,19 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         text.textSize = fs * .85f
         // Same margin on every chart, so the same moment sits at the same place on all of them.
         val lw = maxOf(text.measureText("-00.0"), text.measureText(num(w, s0, lo)), text.measureText(num(w, s0, hi))) + 5 * dp
-        val b = RectF(r.left + pad + lw, r.top + pad + fs * 1.5f, r.right - pad, r.bottom - pad - fs * 1.1f)
+        val rw = if (w2 == null) 0f else maxOf(text.measureText(num(w2, s2, w2.low(s2))), text.measureText(num(w2, s2, w2.high(s2)))) + 5 * dp
+        val b = RectF(r.left + pad + lw, r.top + pad + fs * 1.5f, r.right - pad - rw, r.bottom - pad - fs * 1.1f)
         if (b.height() < 12 * dp || b.width() < 20 * dp) return
-        fun y(v: Double) = (b.bottom - ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0) * b.height()).toFloat()
+        fun y(v: Double, from: Double = lo, to: Double = hi) = (b.bottom - ((v - from) / (to - from)).coerceIn(0.0, 1.0) * b.height()).toFloat()
         val to = f.now; val from = to - span; fun tx(t: Long) = b.left + (t - from).toFloat() / span * b.width()
         p.strokeCap = Paint.Cap.ROUND; p.style = Paint.Style.STROKE; p.strokeWidth = dp; p.color = Colors.GRID
         val steps = if (b.height() > 70 * dp) 4 else 2
         for (i in 0..steps) {
             val v = lo + (hi - lo) * i / steps; c.drawLine(b.left, y(v), b.right, y(v), p)
             val skip = steps == 4 && b.height() < 110 * dp && i % 2 == 1
-            if (!skip) label(c, if (hi - lo <= 2 && w.decimals == null && u == s0.unit) Units.format(v, 2) else num(w, s0, v), b.left - 4 * dp, y(v) + fs * .3f, fs * .85f, Paint.Align.RIGHT)
+            if (!skip) label(c, if (hi - lo <= 2 && w.decimals == null && u == s0.unit) Units.format(v, 2) else num(w, s0, v), b.left - 4 * dp, y(v) + fs * .3f, fs * .85f, Paint.Align.RIGHT, if (w2 == null) Colors.INK2 else colors[0])
+            // With two scales, each has the color of its line.
+            if (!skip && w2 != null) { val a = w2.low(s2); label(c, num(w2, s2, a + (w2.high(s2) - a) * i / steps), r.right - pad, y(v) + fs * .3f, fs * .85f, Paint.Align.RIGHT, colors[ss.indexOf(s2)]) }
         }
         for (v in listOfNotNull(w.warnLow, w.warnHigh)) if (v > lo && v < hi) { p.color = Colors.WARN; c.drawLine(b.left, y(v), b.right, y(v), p) }
         val sec = span / 1000
@@ -441,13 +451,15 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         else { label(c, clock(from), b.left, r.bottom - pad * .7f, fs * .85f, Paint.Align.LEFT); label(c, clock(to), b.right, r.bottom - pad * .7f, fs * .85f, Paint.Align.RIGHT) }
         c.save(); c.clipRect(b.left, b.top - 2 * dp, b.right, b.bottom + 2 * dp)
         ss.forEachIndexed { i, s ->
-            val pts = f.source.window(s.key, from, to); path.rewind(); var prev: Pair<Long, Double>? = null; var alone = false
+            val a = of(s).low(s); val z = of(s).high(s)
+            fun at(v: Double) = y(v, a, z)
+            val pts = f.source.line(s, from, to); path.rewind(); var prev: Pair<Long, Double>? = null; var alone = false
             val gap = staleAfter(s); p.color = colors[i]
-            fun dot(q: Pair<Long, Double>) { p.style = Paint.Style.FILL; c.drawCircle(tx(q.first), y(q.second), 1.5f * dp, p) }
+            fun dot(q: Pair<Long, Double>) { p.style = Paint.Style.FILL; c.drawCircle(tx(q.first), at(q.second), 1.5f * dp, p) }
             for (q in pts) {
                 if (q.second.isNaN()) { if (alone) prev?.let(::dot); prev = null; alone = false; continue }
                 val o = prev
-                if (o == null || q.first - o.first > gap) { if (alone && o != null) dot(o); path.moveTo(tx(q.first), y(q.second)); alone = true } else { path.lineTo(tx(q.first), y(q.second)); alone = false }
+                if (o == null || q.first - o.first > gap) { if (alone && o != null) dot(o); path.moveTo(tx(q.first), at(q.second)); alone = true } else { path.lineTo(tx(q.first), at(q.second)); alone = false }
                 prev = q
             }
             if (alone) prev?.let(::dot)
@@ -460,7 +472,7 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
 
     private fun clock(ms: Long): String { val s = maxOf(0, ms) / 1000; return "%d:%02d".format(s / 60, s % 60) }
 
-    private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, a: Paint.Align) { text.typeface = plain; text.textSize = size; text.color = Colors.INK2; text.textAlign = a; c.drawText(s, x, y, text) }
+    private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, a: Paint.Align, color: Int = Colors.INK2) { text.typeface = plain; text.textSize = size; text.color = color; text.textAlign = a; c.drawText(s, x, y, text) }
 
     /** Draws text shrunk (then cut) to fit, and returns the width used. */
     private fun fit(c: Canvas, s: String, x: Float, y: Float, max: Float, size: Float, color: Int, a: Paint.Align, face: Typeface = plain): Float {
