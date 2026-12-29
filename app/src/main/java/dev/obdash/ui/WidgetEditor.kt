@@ -44,7 +44,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
 
     fun pick(k: String) {
         val n = cat.getValue(k)
-        sensors = if (kind == Kind.GAUGE && double) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else sensors.take(1) + k } else if (kind == Kind.TABLE && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (sensors.size < MOST) sensors + k else sensors } else if (kind == Kind.CHART && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (n.unit == s.unit && sensors.size < 3) sensors + k else listOf(k) } else listOf(k)
+        sensors = if (kind == Kind.GAUGE && double) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else sensors.take(1) + k } else if (kind == Kind.TABLE && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (sensors.size < MOST) sensors + k else sensors } else if (kind == Kind.CHART && !isNewFirst(sensors, start, isNew)) { if (k in sensors) (sensors - k).ifEmpty { listOf(k) } else if (sensors.size < 3 && (sensors.mapNotNull { cat[it]?.unit } + n.unit).distinct().size <= 2) sensors + k else listOf(k) } else listOf(k)
         val to = cat.getValue(sensors[0])
         if (to.unit != s.unit) { unit = Units.shown(to); f.forEach { it.value = "" }; dec = null }
         // Coolant and catalysts are measured alike but shown differently. Keep a unit picked by hand.
@@ -68,7 +68,7 @@ fun WidgetEditor(core: Core, start: Widget, isNew: Boolean, close: () -> Unit, s
             if (kind == Kind.GAUGE) FilterChip(double, { double = !double; if (double) picking = true else sensors = sensors.take(1) }, { Text("Second sensor inside") })
             if (picking) {
                 if (double) Text("The first sensor is the outer ring. Tap another one to put it inside. The settings below are for the outer ring.", color = Ink2, fontSize = 12.sp)
-                if (kind == Kind.CHART) Text("Up to three sensors with the same unit share a chart", color = Ink2, fontSize = 12.sp)
+                if (kind == Kind.CHART) Text("Up to three sensors share a chart, in one or two units. The second unit has its scale on the right. The settings below are for the first sensor and others in its unit.", color = Ink2, fontSize = 12.sp)
                 if (kind == Kind.TABLE) Text("Up to $MOST sensors. The same reading from two banks shares a line.", color = Ink2, fontSize = 12.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Sensors this vehicle reports come first; the rest stay available for other vehicles.

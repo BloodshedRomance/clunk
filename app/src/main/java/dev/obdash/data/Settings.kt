@@ -69,6 +69,8 @@ class Settings(c: Context) {
     fun recalls(b: Boolean) = put { putBoolean("recalls", b) }
     /** True until the starting page of a new vehicle has been matched to what that vehicle reports. */
     var fit get() = p.getBoolean("fit", false); set(b) = p.edit { putBoolean("fit", b) }
+    /** True once Engine pages saved up to 0.5.1 have been given throttle, so taking it off again lasts. */
+    var throttleAdded get() = p.getBoolean("throttleAdded", false); set(b) = p.edit { putBoolean("throttleAdded", b) }
     /** The hidden sensor search of this vehicle. Kept out of [Prefs] because it changes constantly. */
     var search: dev.obdash.obd.Search get() = runCatching { json.decodeFromString<dev.obdash.obd.Search>(p.getString("search", null)!!) }.getOrDefault(dev.obdash.obd.Search()); set(s) = p.edit { putString("search", json.encodeToString(s)) }
     /** What kind of vehicle this is, from its VIN: see Vin.kind. Null until it has been asked. */

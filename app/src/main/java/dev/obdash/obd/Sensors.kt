@@ -19,10 +19,21 @@ data class Sensor(
     val pace: Pace = Pace.MEDIUM,
     val inputs: List<String> = emptyList(),
     val custom: CustomSensor? = null,
+    /** Shown as the average over this long, for readings that swing while what they measure does not. Recordings always keep every reading as it came. */
+    val averageMs: Long = 0,
     val decode: (IntArray) -> Double? = { null },
 ) {
     val isDerived get() = inputs.isNotEmpty()
     val isGps get() = key.startsWith("gps.")
+    /** Each of [l] as the average of itself and the readings up to [averageMs] before it. Gaps stay gaps. */
+    fun averaged(l: List<Pair<Long, Double>>): List<Pair<Long, Double>> {
+        if (averageMs == 0L) return l
+        var first = 0; var sum = 0.0; var n = 0
+        return l.map { p -> if (p.second.isNaN()) return@map p
+            sum += p.second; n++
+            while (l[first].first <= p.first - averageMs) { if (!l[first].second.isNaN()) { sum -= l[first].second; n-- }; first++ }
+            p.first to sum / n }
+    }
     /** Whether this vehicle can supply it. Values the app works out exist only when everything they need is really measured. */
     fun availableOn(supported: Set<Int>, cat: Map<String, Sensor>): Boolean = when {
         isDerived -> inputs.all { cat[it]?.pid in supported }
@@ -55,7 +66,7 @@ object Sensors {
     private fun s(
         pid: Int, name: String, short: String, unit: String, min: Double, max: Double, dec: Int = 0,
         pace: Pace = Pace.MEDIUM, sub: String = "", d: (IntArray) -> Double?,
-    ) = Sensor(hex(pid) + sub, pid, name, short, unit, min, max, dec, pace, emptyList(), null, d)
+    ) = Sensor(hex(pid) + sub, pid, name, short, unit, min, max, dec, pace, decode = d)
 
     private fun fixed(): List<Sensor> = listOf(
         s(0x04, "Engine load", "Load", "%", 0.0, 100.0, 0, Pace.FAST, d = ::pct),
@@ -75,7 +86,8 @@ object Sensors {
         s(0x1F, "Time since engine start", "Run time", "s", 0.0, 7200.0, 0, Pace.SLOW) { u16(it).toDouble() },
         s(0x21, "Distance with warning light on", "MIL dist", "km", 0.0, 1000.0, 0, Pace.SLOW) { u16(it).toDouble() },
         s(0x2E, "Commanded evaporative purge", "Purge", "%", 0.0, 100.0, d = ::pct),
-        s(0x2F, "Fuel level", "Fuel", "%", 0.0, 100.0, 0, Pace.SLOW, d = ::pct),
+        // Fuel sloshes in the tank, so the bare reading jumps up and down on the road.
+        s(0x2F, "Fuel level", "Fuel", "%", 0.0, 100.0, 0, Pace.SLOW, d = ::pct).copy(averageMs = 60_000),
         s(0x31, "Distance since codes cleared", "Since clear", "km", 0.0, 65535.0, 0, Pace.SLOW) { u16(it).toDouble() },
         s(0x33, "Barometric pressure", "Baro", "kPa", 50.0, 110.0, 0, Pace.SLOW) { it[0].toDouble() },
         s(0x3C, "Catalyst temperature, bank 1 sensor 1", "Cat B1S1", "°C", 0.0, 1000.0) { u16(it) / 10.0 - 40 },

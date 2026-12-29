@@ -75,6 +75,9 @@ class Core(private val app: Application) {
     val dataLog = DataLog(dao, DownloadsSink(app), { settings.now.uploadUrl.isNotEmpty() }) { recorder.current.value?.let { it.id to clock() - it.startElapsed } }
     private val gps = Gps(app) { l -> scope.launch { l.forEach { engine.external(it) } } }
     private val alarms = Alarms()
+    private val shown = dev.obdash.render.LiveSource(engine.live)
+    /** Averaged sensors on any page. They are always asked for, so turning to their page shows the average at once. */
+    @Volatile private var averaged: Set<String> = emptySet()
     @Volatile private var warnings: List<dev.obdash.data.Widget> = emptyList()
     val timer = PerformanceTimer()
     /** True while the timing screen is open; ordinary driving is not timed. */
@@ -97,13 +100,14 @@ class Core(private val app: Application) {
         loadSearch(); dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
         Sensors.setCustom(settings.now.custom); dev.obdash.render.Colors.use(settings.now)
         scope.launch {
+            if (!settings.throttleAdded) { for (d in dao.dashboardsNow()) Presets.addThrottle(d.name, d.parsed())?.let { dao.save(Dashboard.of(d.name, d.position, it, d.id, d.vehicle)) }; settings.throttleAdded = true }
             val v = settings.now.vehicle; val had = dao.dashboardsNow(v)
             // Someone updating from before vehicles existed keeps everything, under the name of the setup they had.
             vehicles.add("", v); if (firstRun && had.any { it.name == Presets.Page.RAM.label }) vehicles.update(v) { it.copy(name = Presets.Page.RAM.label) }
             if (had.isEmpty()) { settings.fit = true; startingPage(v) }
         }
         scope.launch { settings.flow.collect { engine.speed = it.speed; engine.batchCap = it.batchCap; recorder.autoLog = it.autoLog; recorder.keys = it.logged; recorder.logEvery = it.dataLog; Sensors.setCustom(it.custom); logTargets() } }
-        scope.launch { pages.collect { l -> warnings = l.flatMap { it.parsed() }.filter { it.warnLow != null || it.warnHigh != null }; logTargets() } }
+        scope.launch { pages.collect { l -> val ws = l.flatMap { it.parsed() }; warnings = ws.filter { it.warnLow != null || it.warnHigh != null }; val c = Sensors.catalog(); averaged = ws.flatMap { it.sensors }.filter { (c[it]?.averageMs ?: 0) > 0 }.toSet(); logTargets() } }
         scope.launch { recorder.current.collect { logTargets() } }
         scope.launch { combine(settings.flow, vehicles.flow) { p, l -> l.firstOrNull { it.id == p.vehicle }?.name.orEmpty() }.collect { recorder.vehicle = it } }
         scope.launch { engine.events.collect { ev -> if (ev is EngineEvent.Up && !_demo.value) settings.protocol(ev.info.protocol); if (ev is EngineEvent.Up) { logTargets(); if (!_demo.value) arrived() }; recorder.on(ev); if (ev is EngineEvent.Reading) react(ev.sample) } }
@@ -119,7 +123,7 @@ class Core(private val app: Application) {
         if (recorder.current.value != null) want += if (s.dataLog > 0) available().map { it.key } else s.logged
         // Warnings on pages that are not in front still have to be watched if they are meant to be heard.
         if (s.sound) want += warnings.flatMap { it.sensors }
-        engine.logged = want
+        engine.logged = want + averaged
     }
 
     /** Every reading this vehicle offers, or everything the app knows while that is still unknown. */
@@ -129,7 +133,10 @@ class Core(private val app: Application) {
     private fun react(s: Sample) {
         if (s.key == "010D" && timing) timer.add(s.elapsed, s.value)?.let { r -> scope.launch { dao.add(RunRow(at = System.currentTimeMillis(), demo = _demo.value, zeroTo60 = r.zeroTo60, eighth = r.eighth, eighthMph = r.eighthMph, quarter = r.quarter, quarterMph = r.quarterMph)) } }
         val w = warnings.filter { s.key in it.sensors }
-        if (w.isNotEmpty() && settings.now.sound && alarms.check(s.key, w.any { it.warns(s.value) }, s.elapsed)) scope.launch { warnSound() }
+        if (w.isEmpty() || !settings.now.sound) return
+        // The same value the gauge shows, so a beep and the screen never disagree.
+        val v = catalog()[s.key]?.let { shown.show(it, s.elapsed) }?.second ?: s.value
+        if (alarms.check(s.key, w.any { it.warns(v) }, s.elapsed)) scope.launch { warnSound() }
     }
 
     private suspend fun startingPage(v: Long) = dao.addAll(Presets.starters.mapIndexed { i, p -> Dashboard.of(p.label, i, Presets.page(p, null, Sensors.catalog()), vehicle = v) })

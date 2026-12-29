@@ -99,7 +99,7 @@ object Presets {
         Page.DRIVE -> listOf(Row(12, Tile(Kind.GAUGE, listOf(listOf("010D", "010C"), listOf("010D"), listOf("010C"))))) to
             listOf(Row(6, coolant(), dial("0142", "0111"), dial("012F", "0104")), Row(6, num("calc.mpg", "calc.boost", "010B", "0110"), num("0146", "010F")))
         Page.ENGINE -> listOf(Row(12, dial("010C"))) to
-            listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C")))
+            listOf(Row(3, num("0104"), num("0111"), num("calc.boost", "010B", "0110")), Row(3, num("010E"), num("010F")), Row(6, chart("010C", "0111")))
         Page.FUEL -> listOf(Row(4, dial("012F")), Row(4, num("calc.trim1", "0106", "0110"), num("calc.trim2", "0108", "0144")), Row(4, table("0106", "0108", "0107", "0109"))) to
             listOf(Row(6, trims("Short term", "0106", "0108")), Row(6, trims("Long term", "0107", "0109")))
         Page.TEMPS -> listOf(Row(12, coolant())) to
@@ -132,6 +132,13 @@ object Presets {
         val up = place(halves.flatten(), false, 0, Grid.cols(false)); if (halves.isEmpty()) return up
         val wide = Grid.cols(true) / halves.size; val side = halves.flatMapIndexed { i, h -> place(h, true, i * wide, wide) }
         return up.zip(side) { a, b -> a.copy(landscape = b.landscape) }
+    }
+
+    /** Adds throttle to the engine speed chart of an Engine page saved up to 0.5.1. Null if there is nothing to change: the chart was altered, or the page has no throttle because the vehicle does not report it. */
+    fun addThrottle(name: String, ws: List<Widget>): List<Widget>? {
+        fun old(w: Widget) = w == Widget(w.id, Kind.CHART, listOf("010C"), w.portrait, w.landscape, locked = w.locked)
+        if (name != Page.ENGINE.label || ws.none(::old) || ws.none { "0111" in it.sensors }) return null
+        return ws.map { if (old(it)) it.copy(sensors = listOf("010C", "0111")) else it }
     }
 
     /** Sensors nearly every vehicle has, for pages made before the first connection. */
