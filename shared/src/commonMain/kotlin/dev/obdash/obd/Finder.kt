@@ -64,7 +64,7 @@ class Finder(private val engine: Engine, private val clock: () -> Long) {
                 val block = s.at / 256; val module = s.modules[block % s.modules.size]; val page = pages[block / s.modules.size]
                 val who = "$module/${page.take(2)}"
                 if (who in s.off) { s = s.copy(at = (block + 1) * 256); continue }
-                val codes = (s.at % 256 until minOf(256, s.at % 256 + TURN)).map { page + "%02X".format(it) }
+                val codes = (s.at % 256 until minOf(256, s.at % 256 + TURN)).map { page + hex(it) }
                 val began = clock()
                 val got = when (val r = engine.probe(module, codes, moving)) { is Turn.Got -> r.replies; is Turn.Stop -> { note = r.why; break } }
                 busy += clock() - began; asked += codes.size
@@ -119,6 +119,6 @@ class Finder(private val engine: Engine, private val clock: () -> Long) {
          * First bytes of every code to try, common places first. F1 is left out because it holds the VIN and serial numbers,
          * and F4 because it repeats the standard sensors.
          */
-        val pages: List<String> = listOf("21") + (listOf(0x10..0x1F, 0x00..0x0F, 0x20..0x33, 0xD0..0xDF, 0x40..0x4F, 0xA0..0xBF).flatten().let { first -> first + ((0..0xFF) - first.toSet() - setOf(0xF1, 0xF4)) }).map { "22%02X".format(it) }
+        val pages: List<String> = listOf("21") + (listOf(0x10..0x1F, 0x00..0x0F, 0x20..0x33, 0xD0..0xDF, 0x40..0x4F, 0xA0..0xBF).flatten().let { first -> first + ((0..0xFF) - first.toSet() - setOf(0xF1, 0xF4)) }).map { "22" + hex(it) }
     }
 }

@@ -1,6 +1,11 @@
 package dev.obdash.obd
 
-import java.util.Locale
+import kotlin.concurrent.Volatile
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 /** Unit conversion for display. Values are always stored and exported in the sensor's own unit. */
 object Units {
@@ -47,7 +52,7 @@ object Units {
     /** The end of a sensor's usual range, moved to a round number in the unit shown: 120 mph, not 124.27. */
     fun end(v: Double, from: String, to: String): Double {
         val c = convert(v, from, to); if (from == to || c == 0.0 || !c.isFinite()) return v
-        val p = Math.pow(10.0, Math.floor(Math.log10(Math.abs(c))) - 1); return back(Math.round(c / p) * p, from, to)
+        val p = 10.0.pow(floor(log10(abs(c))) - 1); return back((c / p).roundToLong() * p, from, to)
     }
     /** The same sensor in the unit shown. Pair it with [values]. */
     fun view(s: Sensor): Sensor { val u = shown(s); if (u == s.unit) return s
@@ -66,7 +71,7 @@ object Units {
 
     fun format(v: Double, decimals: Int): String {
         if (!v.isFinite()) return "—"
-        val s = String.format(Locale.US, "%.${decimals}f", v)
+        val s = fixed(v, decimals)
         return if (s.startsWith("-") && s.drop(1).all { it == '0' || it == '.' }) s.drop(1) else s
     }
 }

@@ -40,11 +40,12 @@ class PerformanceTimer {
 class Alarms {
     private class A(var since: Long? = null, var sounded: Long? = null)
     private val m = HashMap<Any, A>()
-    @Synchronized fun check(id: Any, out: Boolean, now: Long): Boolean {
+    private val lock = Lock()
+    fun check(id: Any, out: Boolean, now: Long): Boolean = lock.hold {
         val a = m.getOrPut(id) { A() }
-        if (!out) { a.since = null; return false }
+        if (!out) { a.since = null; return@hold false }
         val s = a.since ?: now.also { a.since = it }
-        if (now - s < 2000 || a.sounded?.let { now - it < 30_000 } == true) return false
-        a.sounded = now; return true
+        if (now - s < 2000 || a.sounded?.let { now - it < 30_000 } == true) return@hold false
+        a.sounded = now; true
     }
 }

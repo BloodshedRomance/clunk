@@ -97,3 +97,6 @@ class Settings(c: Context) {
     fun uploadNote(s: String) = put { putString("uploadNote", s) }
     fun logged(s: Set<String>) = put { putStringSet("logged", s) }
 }
+
+/** Takes over the look and theme saved in the settings. */
+fun dev.obdash.render.Colors.use(p: Prefs) = use(p.look, p.theme, p.main, p.second)

@@ -1,11 +1,11 @@
 package dev.obdash.obd
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.withTimeout
-import java.io.IOException
 
 /** A byte pipe to the adapter. Classic Bluetooth, BLE and the simulator all look like this. */
 interface Transport {
@@ -99,7 +99,7 @@ class Elm327(private val t: Transport) {
         while ('>' !in buf) {
             try { buf.append(t.incoming.receive()) } catch (e: ClosedReceiveChannelException) { throw LinkLost("Link closed", e) }
         }
-        val i = buf.indexOf(">"); val s = buf.substring(0, i); buf.delete(0, i + 1); s
+        val i = buf.indexOf(">"); val s = buf.substring(0, i); buf.deleteRange(0, i + 1); s
     }
 
     /** Resets the adapter and applies settings. Throws [NotAnElm] if whatever answered is not an ELM327. */
@@ -130,7 +130,7 @@ class Elm327(private val t: Transport) {
                 if (ecus.isEmpty()) { problem = "Unreadable reply from vehicle"; return null }
                 var base = 0x20
                 while (base <= 0xC0 && ecus.values.any { base in it }) {
-                    val cmd = "01%02X".format(base)
+                    val cmd = "01" + hex(base)
                     (Parser.parse(command(cmd), protocol, cmd) as? Reply.Data)?.let { add(base, it.messages) }
                     base += 0x20
                 }
@@ -154,7 +154,7 @@ class Elm327(private val t: Transport) {
         val oneEcu = info.ecus.size == 1; lastBatch = pids.size
         // A trailing 1 tells the adapter to stop listening after one frame instead of waiting out its timer.
         val suffix = if (pids.size == 1 && oneEcu && suffixOk) "1" else ""
-        val cmd = "01" + pids.joinToString("") { "%02X".format(it) } + suffix
+        val cmd = "01" + pids.joinToString("") { hex(it) } + suffix
         // Readings normally take a fraction of a second, so a freeze shows long before the general limit. A bigger request
         // than it has ever answered is the likeliest cause of one, and gets the least patience.
         val (wait, late) = if (!info.isCan) 3000L to 3000L else if (pids.size > 3 && pids.size > provenBatch) 1000L to 1000L else 1500L to 2500L
@@ -210,7 +210,7 @@ class Elm327(private val t: Transport) {
     }
 
     private suspend fun freeze(pid: Int, ecu: String, info: AdapterInfo): IntArray? {
-        val cmd = "02%02X00".format(pid)
+        val cmd = "02" + hex(pid) + "00"
         val r = Parser.parse(command(cmd), info.protocol, cmd) as? Reply.Data ?: return null
         val b = r.messages.firstOrNull { it.ecu == ecu && it.bytes.size > 3 && it.bytes[1] == pid }?.bytes ?: return null
         val n = Sensors.lengths[pid] ?: return null
@@ -229,7 +229,7 @@ class Elm327(private val t: Transport) {
     /** The vehicle's VIN, or null if it does not report one. Newer vehicles send it whole, older ones four characters at a time. */
     suspend fun readVin(info: AdapterInfo): String? {
         val r = Parser.parse(command("0902", 8000), info.protocol, "0902") as? Reply.Data ?: return null
-        for ((_, ms) in r.messages.filter { it.bytes.size > 3 && it.bytes[1] == 2 }.groupBy { it.ecu }.toSortedMap()) {
+        for ((_, ms) in r.messages.filter { it.bytes.size > 3 && it.bytes[1] == 2 }.groupBy { it.ecu }.toList().sortedBy { it.first }) {
             val parts = if (info.isCan) ms.take(1) else ms.distinctBy { it.bytes[2] }.sortedBy { it.bytes[2] }
             if (!info.isCan && parts.map { it.bytes[2] } != (1..5).toList()) continue
             val s = parts.flatMap { it.bytes.drop(3) }.filter { it in 0x30..0x5A }.joinToString("") { it.toChar().toString() }
@@ -273,8 +273,8 @@ class Elm327(private val t: Transport) {
     }
     suspend fun modules(info: AdapterInfo): List<String> {
         if (info.protocol !in "68") return listOf("")
-        val known = info.ecus.keys.mapNotNull { it.toIntOrNull(16) }.filter { it in 0x7E8..0x7EF }.map { "%03X".format(it - 8) }.sorted()
-        return known + (0x7E0..0x7E7).map { "%03X".format(it) }.filter { m -> m !in known && probe(m, listOf("220100", "2101"), info).any { it != Probe.Silent } }
+        val known = info.ecus.keys.mapNotNull { it.toIntOrNull(16) }.filter { it in 0x7E8..0x7EF }.map { hex(it - 8, 3) }.sorted()
+        return known + (0x7E0..0x7E7).map { hex(it, 3) }.filter { m -> m !in known && probe(m, listOf("220100", "2101"), info).any { it != Probe.Silent } }
     }
 
     suspend fun health(info: AdapterInfo): Health {
@@ -282,10 +282,10 @@ class Elm327(private val t: Transport) {
             ?.sortedBy { it.ecu }?.firstNotNullOfOrNull { Parser.pids(it)[1]?.let(HealthParser::readiness) }
         if (!info.isCan) return Health(ready, emptyList(), "Only newer (CAN) vehicles report misfire counts", emptyMap())
         val mids = mutableSetOf<Int>(); var base = 0
-        while (base <= 0xA0) { val cmd = "06%02X".format(base)
+        while (base <= 0xA0) { val cmd = "06" + hex(base)
             val b = (Parser.parse(command(cmd), info.protocol, cmd) as? Reply.Data)?.messages?.sortedBy { it.ecu }?.firstOrNull { it.bytes.size >= 6 && it.bytes[1] == base }?.bytes ?: break
             mids += Parser.supported(base, b.copyOfRange(2, 6)); base += 0x20; if (base !in mids) break }
-        suspend fun test(mid: Int): List<TestResult> { val cmd = "06%02X".format(mid)
+        suspend fun test(mid: Int): List<TestResult> { val cmd = "06" + hex(mid)
             return (Parser.parse(command(cmd), info.protocol, cmd) as? Reply.Data)?.messages.orEmpty().flatMap { HealthParser.tests(it.bytes) }.filter { it.mid == mid } }
         val miss = HealthParser.misfires(mids.filter { it in 0xA2..0xAD }.flatMap { test(it) })
         val cat = listOf(0x21, 0x22).filter { it in mids }.associate { (it - 0x20) to test(it) }.filterValues { it.isNotEmpty() }

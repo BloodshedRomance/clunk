@@ -1,10 +1,17 @@
 package dev.obdash.render
 
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Typeface
+import kotlin.concurrent.Volatile
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.log10
+import kotlin.math.floor
+import kotlin.math.ceil
+import kotlin.math.abs
+import dev.obdash.gfx.Canvas
+import dev.obdash.gfx.Paint
+import dev.obdash.gfx.Path
+import dev.obdash.gfx.RectF
+import dev.obdash.gfx.Typeface
 import dev.obdash.data.Kind
 import dev.obdash.data.Widget
 import dev.obdash.obd.LiveStore
@@ -43,9 +50,9 @@ object Colors {
     @Volatile var theme = Theme.SIGNATURE
     @Volatile var own = listOf(swatches[0], swatches[6])
     /** Takes over what is saved in the settings. */
-    fun use(p: dev.obdash.data.Prefs) { look = Look.entries.firstOrNull { it.name == p.look } ?: Look.DARK; theme = Theme.entries.firstOrNull { it.name == p.theme } ?: Theme.SIGNATURE; own = listOf(p.main, p.second) }
+    fun use(look: String, theme: String, main: Int, second: Int) { this.look = Look.entries.firstOrNull { it.name == look } ?: Look.DARK; this.theme = Theme.entries.firstOrNull { it.name == theme } ?: Theme.SIGNATURE; own = listOf(main, second) }
     @Volatile var look = Look.DARK
-    private val instead = ThreadLocal<Look?>()
+    private val instead = dev.obdash.obd.PerThread<Look>()
     /** Draws in another look on this thread only, so making a PDF never recolors the screen. */
     fun <T> using(l: Look, f: () -> T): T { val old = instead.get(); instead.set(l); try { return f() } finally { instead.set(old) } }
     private fun at(i: Int): Int { val l = instead.get() ?: look; val t = theme
@@ -119,22 +126,22 @@ class Marks(val all: List<Mark>, val thousands: Boolean) {
         /** Null where round numbers make no sense, such as L/100km, which runs to infinity. */
         fun of(lo: Double, hi: Double, most: Int): Marks? {
             if (!lo.isFinite() || !hi.isFinite() || hi <= lo) return null
-            val raw = (hi - lo) / most; val p = Math.pow(10.0, Math.floor(Math.log10(raw))); val k = listOf(1, 2, 5, 10).first { raw <= it * p * 1.0001 }; val step = k * p
+            val raw = (hi - lo) / most; val p = 10.0.pow(floor(log10(raw))); val k = listOf(1, 2, 5, 10).first { raw <= it * p * 1.0001 }; val step = k * p
             val fine = if (k == 2) 4 else 5; val small = step / fine; val eps = small * 1e-6
-            val from = Math.ceil((lo - eps) / small).toLong(); val to = Math.floor((hi + eps) / small).toLong()
+            val from = ceil((lo - eps) / small).toLong(); val to = floor((hi + eps) / small).toLong()
             val thousands = hi >= 3000 && step >= 1000 // Engine speed reads 0 to 6, as on any tachometer.
-            return Marks((from..to).map { i -> Mark(i * small, if (Math.floorMod(i, fine.toLong()) != 0L) null else (i * small / if (thousands) 1000 else 1).let { v -> Units.format(v, if (step < 1) 1 else 0) }) }, thousands)
+            return Marks((from..to).map { i -> Mark(i * small, if (i.mod(fine.toLong()) != 0L) null else (i * small / if (thousands) 1000 else 1).let { v -> Units.format(v, if (step < 1) 1 else 0) }) }, thousands)
         }
     }
 }
 
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
 class Renderer(private val dp: Float, /** Off puts the name inside the dial instead of above it, for the small square tiles in the car. */ private val names: Boolean = true) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); fontFeatureSettings = "tnum" }
+    private val p = Paint()
+    private val text = Paint().apply { typeface = Typeface.PLAIN }
     /** For the big numbers: narrow, so they can be larger. */
-    private val bold: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    private val plain: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val bold: Typeface = Typeface.NARROW_BOLD
+    private val plain: Typeface = Typeface.PLAIN
     private val path = Path()
 
     companion object {
@@ -249,7 +256,7 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
             if (big) marks?.all?.forEach { m -> val a = ang(m); ray(a, edge - outer.rad * (if (m.label != null) .05f else .025f), edge, if (m.label != null) line else line * .7f, if (m.label != null) Colors.INK else Colors.STALE)
                 m.label?.let { val k = edge - outer.rad * .07f - ls * .7f; fit(c, it, x(a, k), y(a, k) + ls * .35f, outer.rad * .3f, ls, Colors.INK, Paint.Align.CENTER) } }
             this.sh.value?.let { v -> val zero = if (lo < 0 && hi > 0 && (this.s.unit == "%" || this.s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(v)
-                arc(this.rad, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (this.sh.stale) Colors.STALE else if (this.warn) Colors.WARN else col); ray(a, this.rad - th * 1.3f, this.rad + line, line * 2.2f, ink) }
+                arc(this.rad, th, minOf(a, zero), maxOf(abs(a - zero), .8f), if (this.sh.stale) Colors.STALE else if (this.warn) Colors.WARN else col); ray(a, this.rad - th * 1.3f, this.rad + line, line * 2.2f, ink) }
         }
         if (!names) { // Read at a glance from a car tile: large numbers instead of a scale.
             outer.number(rad * .62f, rad * 1.1f, cy + rad * .06f)
@@ -274,8 +281,8 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         val ink = if (sh.stale) Colors.INK2 else if (warn) Colors.WARN else Colors.INK
         fun ang(v: Double) = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0).toFloat() * sweep
         fun ang(m: Marks.Mark) = ang(Units.back(m.at, s.unit, u))
-        fun x(a: Float, d: Float) = cx + d * cos(Math.toRadians((start + a).toDouble())).toFloat()
-        fun y(a: Float, d: Float) = cy + d * sin(Math.toRadians((start + a).toDouble())).toFloat()
+        fun x(a: Float, d: Float) = cx + d * cos((start + a) * PI / 180).toFloat()
+        fun y(a: Float, d: Float) = cy + d * sin((start + a) * PI / 180).toFloat()
         fun ray(a: Float, from: Float, to: Float, width: Float, color: Int) { p.style = Paint.Style.STROKE; p.strokeWidth = width; p.color = color; c.drawLine(x(a, from), y(a, from), x(a, to), y(a, to), p) }
         /** An arc whose outer edge is [outer] from the middle. */
         fun arc(outer: Float, width: Float, from: Float, span: Float, color: Int) { val m = outer - width / 2; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = width; p.color = color; c.drawArc(cx - m, cy - m, cx + m, cy + m, start + from, span, false, p) }
@@ -300,7 +307,7 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         if (sh.value != null) {
             // Trims and other signed values fill from zero, not from the left end.
             val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
-            arc(out, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0])
+            arc(out, th, minOf(a, zero), maxOf(abs(a - zero), .8f), if (sh.stale) Colors.STALE else if (warn) Colors.WARN else w.color ?: Colors.forSensors(listOf(s), null)[0])
             ray(a, out - th * 1.3f, rad + line, line * 2.4f, ink)
         }
         val base = if (big) number(rad * .52f, rad * 1.04f, null) else number(rad * .66f, (out - th * 1.35f) * 1.72f, cy + rad * .17f)
@@ -470,7 +477,7 @@ class Renderer(private val dp: Float, /** Off puts the name inside the dial inst
         if (warned) border(c, r)
     }
 
-    private fun clock(ms: Long): String { val s = maxOf(0, ms) / 1000; return "%d:%02d".format(s / 60, s % 60) }
+    private fun clock(ms: Long): String { val s = maxOf(0, ms) / 1000; return "${s / 60}:${(s % 60).toString().padStart(2, '0')}" }
 
     private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, a: Paint.Align, color: Int = Colors.INK2) { text.typeface = plain; text.textSize = size; text.color = color; text.textAlign = a; c.drawText(s, x, y, text) }
 

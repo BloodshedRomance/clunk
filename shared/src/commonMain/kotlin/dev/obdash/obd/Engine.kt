@@ -1,5 +1,6 @@
 package dev.obdash.obd
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -47,12 +48,13 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     val info: StateFlow<AdapterInfo?> = _info
 
     /** Sensor keys on screen, per screen (phone, car), and sensor keys being logged. */
-    private val visibleBy = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private val screens = Lock()
+    @Volatile private var visibleBy: Map<String, Set<String>> = emptyMap()
     @Volatile var logged: Set<String> = emptySet()
-    private val away: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-    fun show(screen: String, keys: Set<String>) { visibleBy[screen] = keys }
+    @Volatile private var away: Set<String> = emptySet()
+    fun show(screen: String, keys: Set<String>) = screens.hold { visibleBy = visibleBy + (screen to keys) }
     /** A screen that is away is not read for, but what it shows is remembered for when it comes back. */
-    fun present(screen: String, here: Boolean) { if (here) away -= screen else away += screen }
+    fun present(screen: String, here: Boolean) = screens.hold { away = if (here) away - screen else away + screen }
     private fun onScreen(): List<String> = visibleBy.filterKeys { it !in away }.values.flatten()
 
     private var job: Job? = null
@@ -89,7 +91,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
         val d = CompletableDeferred<T>(); tasks.send(Task({ e, i -> d.complete(block(e, i)) }) { d.completeExceptionally(it) })
         return withTimeoutOrNull(90_000) { d.await() } ?: throw LinkLost("The $what took too long")
     }
-    suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, System.currentTimeMillis()) }
+    suspend fun scanCodes(): CodeScan = onLink("code scan") { e, i -> e.scanCodes(i, kotlin.time.Clock.System.now().toEpochMilliseconds()) }
     suspend fun health(): Health = onLink("health check") { e, i -> e.health(i) }
     suspend fun readVin(): String? = onLink<List<String>>("VIN request") { e, i -> listOfNotNull(e.readVin(i)) }.firstOrNull()
     /** Modules that can be asked for brand-specific codes, the engine computer first. Blank means asking without an address. */
@@ -138,7 +140,7 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
                 }
             } catch (e: CancellationException) { t?.close(); if (up) down("Stopped"); throw e
             } catch (e: BlockedException) { why = e.message!!; t?.close(); _link.value = Link.Blocked(why); kick.receive(); continue
-            } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName
+            } catch (e: Exception) { why = e.message ?: e::class.simpleName ?: "Unknown problem"
                 if (up) { val n = elm?.lastBatch ?: 0; usedName = speedName()
                     if (e is AdapterFroze && n > SAFE_BATCH && n > elm!!.provenBatch) { tooMany = true; batchCap = SAFE_BATCH; onBatchCap(SAFE_BATCH) }
                     else { count { if (e is AdapterFroze) it.copy(freezes = it.freezes + 1) else it.copy(drops = it.drops + 1) }; if (speed == PollSpeed.AUTO) tuner.lost(clock()) } } }

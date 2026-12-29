@@ -1,6 +1,6 @@
 package dev.obdash
 
-import dev.obdash.bt.BleSerial
+import dev.obdash.obd.BleSerial
 import dev.obdash.obd.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -76,7 +76,7 @@ class ParserTest {
         assertEquals(212.0, Units.convert(100.0, "°C", "°F"), 1e-9); assertEquals(100.0, Units.back(212.0, "°C", "°F"), 1e-9); assertEquals("0.0", Units.format(-0.01, 1))
     }
     @Test fun bleSerialPick() {
-        fun u(s: String) = UUID.fromString("0000$s-0000-1000-8000-00805f9b34fb")
+        fun u(s: String) = "0000$s-0000-1000-8000-00805f9b34fb"
         fun ch(s: String, n: Boolean, w: Boolean) = BleSerial.Ch(u(s), n, w)
         assertEquals(u("fff2"), BleSerial.pick(listOf(BleSerial.Svc(u("1800"), listOf(ch("2a00", true, true))), BleSerial.Svc(u("fff0"), listOf(ch("fff1", true, false), ch("fff2", false, true)))))!!.third)
         assertEquals(u("abcd"), BleSerial.pick(listOf(BleSerial.Svc(u("abcd"), listOf(ch("0001", true, false), ch("0002", false, true)))))!!.first)

@@ -1,5 +1,7 @@
 package dev.obdash.obd
 
+import kotlin.concurrent.Volatile
+
 /** How often a sensor is worth asking for. Fast-moving signals get more of the adapter's limited bandwidth. */
 enum class Pace(val targetMs: Long) { FAST(0), MEDIUM(500), SLOW(5000), /** Sensors nobody has identified yet. */ RARE(10_000) }
 
@@ -59,14 +61,14 @@ object Sensors {
         for (p in 0x55..0x58) put(p, 2)
     }
 
-    private fun hex(pid: Int) = "01%02X".format(pid)
+    private fun key(pid: Int) = "01" + hex(pid, 2)
     private fun pct(b: IntArray) = b[0] * 100.0 / 255
     private fun trim(x: Int) = x * 100.0 / 128 - 100
     private fun u16(b: IntArray) = b[0] * 256 + b[1]
     private fun s(
         pid: Int, name: String, short: String, unit: String, min: Double, max: Double, dec: Int = 0,
         pace: Pace = Pace.MEDIUM, sub: String = "", d: (IntArray) -> Double?,
-    ) = Sensor(hex(pid) + sub, pid, name, short, unit, min, max, dec, pace, decode = d)
+    ) = Sensor(key(pid) + sub, pid, name, short, unit, min, max, dec, pace, decode = d)
 
     private fun fixed(): List<Sensor> = listOf(
         s(0x04, "Engine load", "Load", "%", 0.0, 100.0, 0, Pace.FAST, d = ::pct),

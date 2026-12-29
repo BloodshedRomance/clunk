@@ -46,6 +46,7 @@ import dev.obdash.render.Colors
 import dev.obdash.render.Frame
 import dev.obdash.render.LogData
 import dev.obdash.render.Renderer
+import dev.obdash.render.draw
 import dev.obdash.render.ReportData
 import dev.obdash.render.Source
 import java.io.File
