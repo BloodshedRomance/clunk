@@ -11,13 +11,13 @@ jobs:
   # Unsigned on purpose: the sideloading app signs it with your own Apple ID.
   ipa:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: actions/cache@v4
-        with: { path: "~/.konan\n~/.gradle/caches\n~/.gradle/wrapper", key: "ios-device-${{ hashFiles('**/*.gradle.kts') }}" }
+        with: { path: "~/.konan\n~/.gradle/caches\n~/.gradle/wrapper", key: "ios-${{ hashFiles('**/*.gradle.kts') }}" }
       - run: brew install xcodegen && cd ios && xcodegen
       - name: Build
         run: xcodebuild -project ios/CLUNK.xcodeproj -scheme CLUNK -configuration Release -sdk iphoneos -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -60; exit ${PIPESTATUS[0]}
@@ -25,20 +25,10 @@ jobs:
         run: mkdir Payload && cp -R dd/Build/Products/Release-iphoneos/CLUNK.app Payload/ && zip -qry CLUNK.ipa Payload && ls -la CLUNK.ipa && plutil -p Payload/CLUNK.app/Info.plist
       - uses: actions/upload-artifact@v4
         with: { name: CLUNK-ipa, path: CLUNK.ipa }
-  # Starts the app on a simulated iPhone with demo data and photographs it.
-  look:
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - uses: actions/cache@v4
-        with: { path: "~/.konan\n~/.gradle/caches\n~/.gradle/wrapper", key: "ios-sim-${{ hashFiles('**/*.gradle.kts') }}" }
-      - run: brew install xcodegen && cd ios && xcodegen
-      - name: Build
+      # Starts the app on a simulated iPhone with demo data and photographs it.
+      - name: Build for the simulator
         run: xcodebuild -project ios/CLUNK.xcodeproj -scheme CLUNK -configuration Debug -sdk iphonesimulator -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -60; exit ${PIPESTATUS[0]}
-      - name: Run
+      - name: Run on a simulated iPhone
         run: |
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')][-1])")
           xcrun simctl bootstatus "$ID" -b
