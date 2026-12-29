@@ -18,8 +18,8 @@ android {
         applicationId = "dev.obdash"
         minSdk = 31
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.4.2-beta"
+        versionCode = 19
+        versionName = "0.5.1-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -33,6 +33,9 @@ android {
         debug { buildConfigField("boolean", "PLAIN_HTTP", "true") }
         release { signingConfig = signingConfigs.findByName("release"); buildConfigField("boolean", "PLAIN_HTTP", "false") }
     }
+    // Two car screens from the same code: "dials" draws whole dashboards, "tiles" uses Google's grid and is the one for the public.
+    flavorDimensions += "car"
+    productFlavors { create("dials") { dimension = "car"; isDefault = true }; create("tiles") { dimension = "car" } }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests { isIncludeAndroidResources = true } }
@@ -67,5 +70,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
 
-// Google Play has its own package name, so it installs beside the GitHub version, which keeps dev.obdash.
-androidComponents { onVariants(selector().withBuildType("release")) { it.applicationId.set("com.bloodshedromance.clunk") } }
+// Every version has its own package name, so they install side by side. The GitHub version keeps dev.obdash.
+androidComponents { onVariants { v ->
+    val tiles = v.flavorName == "tiles"
+    if (v.buildType == "release") v.applicationId.set("com.bloodshedromance.clunk" + if (tiles) "" else ".dials")
+    else if (tiles) v.applicationId.set("dev.obdash.tiles")
+} }

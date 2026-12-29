@@ -124,7 +124,7 @@ class Marks(val all: List<Mark>, val thousands: Boolean) {
 }
 
 /** Draws widgets with a plain Canvas so the phone and the car screen show exactly the same thing. */
-class Renderer(private val dp: Float) {
+class Renderer(private val dp: Float, /** Off puts the name inside the dial instead of above it, for the small square tiles in the car. */ private val names: Boolean = true) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL); fontFeatureSettings = "tnum" }
     /** For the big numbers: narrow, so they can be larger. */
@@ -159,7 +159,12 @@ class Renderer(private val dp: Float) {
         return if (!f.connected || age > staleAfter(s)) Shown(r.second, true, age(age)) else Shown(r.second, false, null)
     }
 
-    private fun label(w: Widget, s: Sensor) = w.title?.takeIf { it.isNotBlank() } ?: s.short
+    /** The reading in words. Null if the last one is too old to show as current. */
+    fun reading(w: Widget, s: Sensor, f: Frame): String? = shown(s, f).let { if (it.stale || it.value == null) null else num(w, s, it.value) + " " + w.shown(s) }
+    /** Why there is no fresh number. */
+    fun note(s: Sensor, f: Frame): String? = shown(s, f).note
+
+    fun label(w: Widget, s: Sensor) = w.title?.takeIf { it.isNotBlank() } ?: s.short
     private fun num(w: Widget, s: Sensor, v: Double): String {
         val u = w.shown(s)
         val d = w.decimals ?: Units.digits(s, u)
@@ -209,11 +214,11 @@ class Renderer(private val dp: Float) {
         val hs = (r.height() * .09f).coerceIn(11 * dp, 18 * dp); val wide = GaugeStyle.now == GaugeStyle.MODERN && r.width() >= r.height() * 1.7f
         if (GaugeStyle.now == GaugeStyle.MODERN && !wide) {
             // The name sits right above the arc, and the two together in the middle of the tile.
-            val gap = 6 * dp; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - hs - gap) / k)
+            val head = if (names) hs + 6 * dp else 0f; val room = r.height() - 16 * dp; fun rad(k: Float) = minOf((r.width() - 16 * dp) / 2, (room - head) / k)
             // A large dial has its scale inside, so nothing hangs below the arc.
-            val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - hs - gap - rad * tall) / 2
-            fit(c, (if (warn) "⚠ " else "") + name(w, s), r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
-            modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + hs + gap + rad, rad)); if (warn) border(c, r); return
+            val tall = if (Dial(c, w, s, sh, warn, hs, 0f, 0f, rad(1.72f)).large) 1.56f else 1.72f; val rad = rad(tall); val y = r.top + 8 * dp + (room - head - rad * tall) / 2
+            if (names) fit(c, (if (warn) "⚠ " else "") + name(w, s), r.centerX(), y + hs * .8f, r.width() - 16 * dp, hs, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
+            modern(Dial(c, w, s, sh, warn, hs, r.centerX(), y + head + rad, rad)); if (warn) border(c, r); return
         }
         // A bar has its name right beside the number instead.
         header(c, r, w, s, sh, warn, hs, !wide)
@@ -231,8 +236,8 @@ class Renderer(private val dp: Float) {
         val top = r.top + if (named) 10 * dp + hs else 8 * dp; val h = r.bottom - 8 * dp - top; val rad = minOf((r.width() - 24 * dp) / 2, h / 1.62f); val cx = r.centerX(); val cy = top + rad + (h - rad * 1.62f) / 2
         val w2 = Widget(w.id, w.kind, listOf(s2.key), w.portrait, w.landscape)
         if (GaugeStyle.now == GaugeStyle.CLASSIC) { combined(c, RectF(r.left, top, r.right, r.bottom - 8 * dp), w, w2, s, s2, sh, sh2, warn, hs); if (warn) border(c, r); return }
-        val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = rad >= 62 * dp; val text2 = rad >= 120 * dp
-        val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * .64f)
+        val colors = Colors.forSensors(listOf(s, s2), w.color); val text1 = names && rad >= 62 * dp; val text2 = rad >= 120 * dp
+        val outer = Dial(c, w, s, sh, warn, hs, cx, cy, rad); val inner = Dial(c, w2, s2, sh2, false, hs, cx, cy, rad * if (names) .64f else .84f)
         for ((d, col, big) in listOf(Triple(outer, colors[0], text1), Triple(inner, colors[1], text2))) with(d) {
             val th = maxOf(outer.rad * if (d === outer) .09f else .05f, 3 * dp); val ls = (outer.rad * if (d === outer) .1f else .075f).coerceIn(8 * dp, 18 * dp); val line = (outer.rad * .014f).coerceIn(1 * dp, 2.5f * dp); val edge = this.rad - th - outer.rad * .02f
             arc(this.rad, th, 0f, sweep, Colors.GRID); if (d === outer) zones(edge, 3 * dp)
@@ -240,6 +245,13 @@ class Renderer(private val dp: Float) {
                 m.label?.let { val k = edge - outer.rad * .07f - ls * .7f; fit(c, it, x(a, k), y(a, k) + ls * .35f, outer.rad * .3f, ls, Colors.INK, Paint.Align.CENTER) } }
             this.sh.value?.let { v -> val zero = if (lo < 0 && hi > 0 && (this.s.unit == "%" || this.s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(v)
                 arc(this.rad, th, minOf(a, zero), maxOf(Math.abs(a - zero), .8f), if (this.sh.stale) Colors.STALE else if (this.warn) Colors.WARN else col); ray(a, this.rad - th * 1.3f, this.rad + line, line * 2.2f, ink) }
+        }
+        if (!names) { // Read at a glance from a car tile: large numbers instead of a scale.
+            outer.number(rad * .62f, rad * 1.1f, cy + rad * .06f)
+            fit(c, if (sh.value == null) sh.note!! else outer.u, cx, cy + rad * .2f, rad * .9f, rad * .14f, Colors.INK2, Paint.Align.CENTER)
+            fit(c, inner.value, cx, cy + rad * .5f, rad * .9f, rad * .34f, if (sh2.stale) Colors.INK2 else colors[1], Paint.Align.CENTER, bold)
+            fit(c, if (sh2.value == null) sh2.note!! else if (inner.u == outer.u || inner.u.length < 3) "${s2.short} ${inner.u}" else inner.u, cx, cy + rad * .64f, rad * .9f, rad * .14f, Colors.INK2, Paint.Align.CENTER)
+            if (warn) border(c, r); return
         }
         outer.number(rad * .5f, rad * .76f, cy + rad * .12f)
         fit(c, if (sh.value == null) sh.note!! else outer.u, cx, cy + rad * .24f, rad * .6f, maxOf(rad * .1f, 8 * dp), Colors.INK2, Paint.Align.CENTER)
@@ -279,7 +291,7 @@ class Renderer(private val dp: Float) {
         arc(out, th, 0f, sweep, Colors.GRID); zones(out - th - line, 3 * dp)
         if (big) marks!!.all.forEach { m -> if (m.label == null) ray(ang(m), out - th * 1.25f - rad * .03f, out - th * 1.25f, line * .7f, Colors.STALE); m.label?.let { val a = ang(m); val at = out - th * 1.25f; ray(a, at - rad * .06f, at, line, Colors.INK); val k = at - rad * .09f - ls * .75f
             fit(c, it, x(a, k), y(a, k) + ls * .35f, rad * .4f, ls, Colors.INK, Paint.Align.CENTER) } }
-        else ends(out - th * 1.35f, hs * 1.05f, (rad * .25f).coerceIn(9 * dp, 20 * dp), true)
+        else ends(out - th * 1.35f, hs * 1.05f, (rad * if (names) .25f else .2f).coerceIn(9 * dp, 20 * dp), true)
         if (sh.value != null) {
             // Trims and other signed values fill from zero, not from the left end.
             val zero = if (lo < 0 && hi > 0 && (s.unit == "%" || s.key == "calc.boost")) ang(0.0) else 0f; val a = ang(sh.value)
@@ -287,6 +299,7 @@ class Renderer(private val dp: Float) {
             ray(a, out - th * 1.3f, rad + line, line * 2.4f, ink)
         }
         val base = if (big) number(rad * .52f, rad * 1.04f, null) else number(rad * .66f, (out - th * 1.35f) * 1.72f, cy + rad * .17f)
+        if (!names) fit(c, name(w, s), cx, cy - rad * .42f, rad * 1.1f, rad * .21f, if (warn) Colors.WARN else Colors.INK2, Paint.Align.CENTER)
         if (sh.value == null) fit(c, sh.note!!, cx, base + rad * .24f, rad * 1.2f, hs, Colors.INK2, Paint.Align.CENTER)
         else if (sh.stale) fit(c, "$u · ${sh.note}", cx, base + rad * .24f, rad * 1.2f, maxOf(rad * .16f, 9 * dp), Colors.WARN, Paint.Align.CENTER) else fit(c, u, cx, base + rad * .24f, rad * .8f, rad * if (big) .16f else .2f, Colors.INK2, Paint.Align.CENTER)
     }

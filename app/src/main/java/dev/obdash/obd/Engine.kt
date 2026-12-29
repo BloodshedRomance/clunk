@@ -49,7 +49,11 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
     /** Sensor keys on screen, per screen (phone, car), and sensor keys being logged. */
     private val visibleBy = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     @Volatile var logged: Set<String> = emptySet()
+    private val away: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     fun show(screen: String, keys: Set<String>) { visibleBy[screen] = keys }
+    /** A screen that is away is not read for, but what it shows is remembered for when it comes back. */
+    fun present(screen: String, here: Boolean) { if (here) away -= screen else away += screen }
+    private fun onScreen(): List<String> = visibleBy.filterKeys { it !in away }.values.flatten()
 
     private var job: Job? = null
     private val lifecycle = Mutex()
@@ -169,11 +173,11 @@ class Engine(private val scope: CoroutineScope, private val clock: () -> Long) {
         while (true) {
             cat = Sensors.catalog(info.fourBanks); val pace = speed.step ?: tuner.step(batchCap); elm.pauseMs = pace.pauseMs
             tasks.tryReceive().getOrNull()?.let { k -> try { k.run(elm, info) } catch (e: Exception) { k.fail(LinkLost("Connection lost", e)); throw e } }
-            val visible = pids(visibleBy.values.flatten())
+            val visible = pids(onScreen())
             // With nothing to read, ask for engine speed once in a while so a dropped link is still noticed.
             val log = pids(logged).ifEmpty { if (visible.isEmpty()) setOf(0x0C) else emptySet() }
             val ask = planner.next(clock(), visible, log, { p -> byPid[p]?.minOf { it.pace } ?: Pace.SLOW }, minOf(pace.batch, batchCap, elm.maxBatch(info)))
-            val shown = visibleBy.values.flatten().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
+            val shown = onScreen().filter { cat[it]?.custom != null }.toSet(); val kept = logged.filter { cat[it]?.custom != null }.toSet()
             for (k in extra.next(clock(), shown, kept, { if (it in shown) Pace.MEDIUM else cat[it]?.pace ?: Pace.MEDIUM }, 1)) {
                 val s = cat.getValue(k); extra.asked(listOf(k), clock()); val d = elm.readCustom(s.custom!!, info); extra.result(k, d != null)
                 d?.let(s.decode)?.let { publish(Sample(s.key, it, s.unit, clock())) }

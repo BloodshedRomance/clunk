@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full dials on the car screen. Only navigation apps may draw their own picture there. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+    <application android:appCategory="maps">
+        <service android:name=".car.DashCarService" android:exported="true" android:foregroundServiceType="connectedDevice">
+            <intent-filter><action android:name="androidx.car.app.CarAppService" /><category android:name="androidx.car.app.category.NAVIGATION" /></intent-filter>
+        </service>
+    </application>
+</manifest>

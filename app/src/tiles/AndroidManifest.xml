@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The car screen for the public Google Play version: Google's own grid of tiles, as a connected device app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service android:name=".car.TileCarService" android:exported="true" android:foregroundServiceType="connectedDevice">
+            <intent-filter><action android:name="androidx.car.app.CarAppService" /><category android:name="androidx.car.app.category.IOT" /></intent-filter>
+        </service>
+    </application>
+</manifest>
