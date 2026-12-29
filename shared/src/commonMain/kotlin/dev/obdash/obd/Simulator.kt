@@ -1,8 +1,8 @@
 package dev.obdash.obd
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import java.io.IOException
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -24,7 +24,9 @@ class SimAdapter(
 ) : Transport {
     override val label = "Demo"
     override var incoming = Channel<String>(Channel.UNLIMITED)
-    val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val heard = ArrayList<String>(); private val lock = Lock()
+    /** Every command received so far. */
+    val sent: List<String> get() = lock.hold { heard.toList() }
     /** Test hook: return raw text to replace a reply, or null for the normal one. */
     @Volatile var override: ((String) -> String?)? = null
     private val t0 = clock()
@@ -39,7 +41,7 @@ class SimAdapter(
 
     override suspend fun send(text: String) {
         if (!linkUp) throw LinkLost("Simulated link drop")
-        val cmd = text.trim(); sent += cmd
+        val cmd = text.trim(); lock.hold { heard += cmd }
         if (cmd.startsWith("01") && (cmd.length - 2) / 2 > freezesAbove) frozen = true
         if (frozen) return
         delay(latencyMs)
@@ -158,7 +160,7 @@ class SimAdapter(
 
     /** Formats a message the way ELM327 prints it with headers on and spaces off. */
     fun frame(ecu: String, d: IntArray): String {
-        fun h(x: IntArray) = x.joinToString("") { "%02X".format(it) }
+        fun h(x: IntArray) = x.joinToString("") { hex(it) }
         if (protocol !in "6789") {
             val b = intArrayOf(0x48, 0x6B, 0x10) + d
             return h(b + if (protocol in "12") Parser.crcJ1850(b, b.size) else b.sum() and 255)

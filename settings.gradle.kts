@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "obd-dash"
-include(":app")
+include(":app", ":shared", ":iosapp")

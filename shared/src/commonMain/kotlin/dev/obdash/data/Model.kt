@@ -68,13 +68,14 @@ object Grid {
 }
 
 object Presets {
+    private val lock = dev.obdash.obd.Lock()
     enum class Page(val label: String) { DRIVE("Drive"), ENGINE("Engine"), FUEL("Fuel"), TEMPS("Temps"), DATA("Data"), PERFORMANCE("Performance"), O2("O2 sensors"), RAM("Ram 4.7L"), BLANK("Blank") }
     /** What a new vehicle starts with, in swiping order. */
     val starters = listOf(Page.DRIVE, Page.ENGINE, Page.FUEL, Page.TEMPS, Page.DATA)
     fun suggest(vehicle: String): Page? = if ("Ram" in vehicle && "4.7L" in vehicle) Page.RAM else null
 
     /** A ready-made page. [supported] is what the vehicle reports, or null if that is not known yet; then only what most vehicles have is shown. */
-    @Synchronized fun page(p: Page, supported: Set<Int>?, cat: Map<String, Sensor>): List<Widget> = when (p) {
+    fun page(p: Page, supported: Set<Int>?, cat: Map<String, Sensor>): List<Widget> = when (p) {
         Page.BLANK -> emptyList()
         Page.RAM -> ram()[0].second.let { if (supported == null) it else fit(it, supported, cat) }
         Page.O2 -> { val have = if (supported == null) emptyList() else cat.values.filter { it.isNarrowbandO2 && it.pid in supported }
@@ -161,8 +162,8 @@ object Presets {
         return l.mapIndexed { i, w -> w.copy(portrait = Cell(0, i * h, Grid.cols(false), h), landscape = Cell(i / rows * lw, i % rows * lh, lw, lh)) } }
 
     /** The single starting page up to 0.3.3. Kept so one that never met its vehicle can still be fitted. */
-    @Synchronized fun basic(): List<Widget> { n = 0
-        return listOf(
+    fun basic(): List<Widget> = lock.hold { n = 0
+        listOf(
             w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 6, 7)), w(Kind.GAUGE, listOf("0105"), Cell(7, 0, 5, 6), Cell(6, 0, 6, 7)),
             d("010D", Cell(0, 6, 4, 3), Cell(0, 7, 4, 5)), d("0104", Cell(4, 6, 4, 3), Cell(4, 7, 4, 5)), d("0111", Cell(8, 6, 4, 3), Cell(8, 7, 4, 5)),
             d("0106", Cell(0, 9, 4, 3), Cell(12, 0, 4, 3)), d("0107", Cell(4, 9, 4, 3), Cell(16, 0, 4, 3)), d("calc.trim1", Cell(8, 9, 4, 3), Cell(20, 0, 4, 3)),
@@ -174,8 +175,7 @@ object Presets {
     private fun d(s: String, p: Cell, l: Cell, f: (Widget) -> Widget = { it }) = w(Kind.DIGITAL, listOf(s), p, l, f)
 
     /** Pages for a two-bank V8 with four O2 sensors. */
-    @Synchronized
-    fun ram(): List<Pair<String, List<Widget>>> {
+    fun ram(): List<Pair<String, List<Widget>>> = lock.hold {
         n = 0
         val overview = listOf(
             w(Kind.GAUGE, listOf("010C"), Cell(0, 0, 7, 6), Cell(0, 0, 6, 7)) { it.copy(warnHigh = 5000.0) },
@@ -193,7 +193,7 @@ object Presets {
         // RPM already has a gauge in landscape; there is no room to repeat it as a chart there.
         val o = overview.dropLast(1) + overview.last().copy(landscape = HIDDEN)
         fun o2(k: String, y: Int, lx: Int, ly: Int) = w(Kind.CHART, listOf("$k.v"), Cell(0, y, 12, 6), Cell(lx, ly, 12, 6)) { it.copy(min = 0.0, max = 1.0) }
-        return listOf(
+        listOf(
             "Ram 4.7L" to o,
             "O2 sensors" to listOf(o2("0114", 0, 0, 0), o2("0115", 6, 0, 6), o2("0118", 12, 12, 0), o2("0119", 18, 12, 6)),
             "Trims and catalysts" to listOf(

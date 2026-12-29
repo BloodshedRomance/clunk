@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.obdash.data.Session
+import dev.obdash.data.use
 import dev.obdash.obd.Sensors
 import dev.obdash.render.*
 import dev.obdash.ui.Stretch

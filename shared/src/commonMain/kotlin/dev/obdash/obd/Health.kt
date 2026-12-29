@@ -29,6 +29,6 @@ object HealthParser {
     }
 
     /** Monitors A2 to AD are cylinders 1 to 12. Test 0C counts misfires this drive cycle, 0B averages the last ten. */
-    fun misfires(all: List<TestResult>): List<Misfire> = all.filter { it.mid in 0xA2..0xAD }.groupBy { it.mid }.toSortedMap()
+    fun misfires(all: List<TestResult>): List<Misfire> = all.filter { it.mid in 0xA2..0xAD }.groupBy { it.mid }.toList().sortedBy { it.first }
         .map { (mid, t) -> Misfire(mid - 0xA1, t.firstOrNull { it.tid == 0x0C }?.value, t.firstOrNull { it.tid == 0x0B }?.value) }
 }

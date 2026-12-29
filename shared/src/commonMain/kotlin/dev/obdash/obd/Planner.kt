@@ -26,7 +26,7 @@ class Planner<K : Comparable<K>> {
     }
 
     fun asked(pids: Collection<K>, now: Long) = pids.forEach { last[it] = now }
-    fun result(pid: K, ok: Boolean) { if (ok) misses.remove(pid) else misses.merge(pid, 1, Int::plus) }
+    fun result(pid: K, ok: Boolean) { if (ok) misses.remove(pid) else misses[pid] = (misses[pid] ?: 0) + 1 }
     fun reset() { last.clear(); misses.clear() }
     private companion object { const val LOG_TURN = 3 }
 }

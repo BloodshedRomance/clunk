@@ -16,6 +16,7 @@ import dev.obdash.data.Recorder
 import dev.obdash.data.ScanRow
 import dev.obdash.data.Export
 import dev.obdash.data.Settings
+import dev.obdash.data.use
 import dev.obdash.data.DataLog
 import dev.obdash.data.DownloadsSink
 import dev.obdash.data.RunRow

@@ -37,6 +37,7 @@ import dev.obdash.obd.Link
 import dev.obdash.render.Frame
 import dev.obdash.render.LiveSource
 import dev.obdash.render.Renderer
+import dev.obdash.render.draw
 import dev.obdash.ui.linkText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive

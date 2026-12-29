@@ -95,6 +95,9 @@ You need Android 12 or newer. An adapter is optional, since the demo data works 
 
 **Already using the GitHub version?** The Google Play version installs as a separate app, and recordings do not move across. Share any you want to keep as files before you remove the old one.
 
+## iPhone preview
+An early iPhone version can be sideloaded with your own Apple Account. It needs an adapter with Bluetooth LE. [How to install it, and what it can do so far](docs/iphone.md).
+
 ## Safety
 Set it up while parked, and do not operate it while driving. Readings can be wrong or late, so do not rely on them for safety. The app only reads from the vehicle, except when you clear codes yourself. No warranty; see the license.
 
@@ -137,6 +140,7 @@ Package ids:
 - `dev.obdash.tiles`: a debug build of the tiles version
 
 ## Layout
+- `shared/` is used by both the Android app and the [iPhone preview](docs/iphone.md), and holds `obd/`, `render/Renderer.kt` and the ready-made pages; the rest is in `app/`
 - `obd/` no Android code: sensor table, reply parser, ELM327 session, polling order, reconnect loop, simulated truck
 - `bt/` classic serial and Bluetooth LE links
 - `data/` Room database, recorder, log files and export, dashboards and ready-made pages, VIN and recall lookup

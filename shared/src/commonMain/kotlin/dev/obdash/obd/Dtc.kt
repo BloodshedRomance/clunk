@@ -10,7 +10,7 @@ data class Dtc(val code: String, val kind: DtcKind, val ecu: String) { val text 
 data class FreezeFrame(val code: String, val ecu: String, val values: List<Pair<Sensor, Double>>)
 
 object Dtcs {
-    fun decode(a: Int, b: Int): String = "PCBU"[a shr 6] + "%X%X%02X".format(a shr 4 and 3, a and 15, b)
+    fun decode(a: Int, b: Int): String = "PCBU"[a shr 6] + hex(a shr 4 and 3, 1) + hex(a and 15, 1) + hex(b)
 
     fun codes(m: EcuMessage, kind: DtcKind, can: Boolean): List<Dtc> {
         // CAN puts a count byte after the mode; older protocols go straight into the codes, padded with 0000.

@@ -14,6 +14,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import dev.obdash.obd.BleSerial
 import dev.obdash.obd.BlockedException
 import dev.obdash.obd.Elm327
 import dev.obdash.obd.LinkLost
@@ -121,31 +122,6 @@ class ClassicTransport(private val c: Context, private val d: BluetoothDevice) :
     override fun close() { runCatching { socket?.close() }; incoming.close(); scope.cancel() }
 }
 
-/** BLE dongles have no standard serial service, so match the common ones, then anything shaped like a serial port. */
-object BleSerial {
-    private fun u(s: String) = UUID.fromString("0000$s-0000-1000-8000-00805f9b34fb")
-    data class Ch(val uuid: UUID, val notify: Boolean, val write: Boolean)
-    data class Svc(val uuid: UUID, val chars: List<Ch>)
-
-    private val known: List<Triple<UUID, UUID, UUID>> = listOf( // service, notify, write
-        Triple(u("fff0"), u("fff1"), u("fff2")), Triple(u("ffe0"), u("ffe1"), u("ffe1")), Triple(u("18f0"), u("2af0"), u("2af1")),
-        Triple(UUID.fromString("49535343-fe7d-4ae5-8fa9-9fafd205e455"), UUID.fromString("49535343-1e4d-4bd9-ba61-23c647249616"), UUID.fromString("49535343-8841-43f4-a8d4-ecbe34729bb3")),
-        Triple(UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e"), UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e"), UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")),
-        Triple(UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2"), UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"), UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f")),
-    )
-    private val standard = setOf(u("1800"), u("1801"), u("180a"), u("180f"))
-
-    /** Service, notify characteristic, write characteristic. */
-    fun pick(s: List<Svc>): Triple<UUID, UUID, UUID>? {
-        for (k in known) { val v = s.firstOrNull { it.uuid == k.first } ?: continue
-            if (v.chars.any { it.uuid == k.second && it.notify } && v.chars.any { it.uuid == k.third && it.write }) return k }
-        for (v in s) { if (v.uuid in standard) continue
-            val n = v.chars.firstOrNull { it.notify } ?: continue; val w = v.chars.firstOrNull { it.write } ?: continue
-            return Triple(v.uuid, n.uuid, w.uuid) }
-        return null
-    }
-}
-
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @SuppressLint("MissingPermission")
 class BleTransport(private val c: Context, private val ways: List<Pair<Int, BluetoothDevice>>, private val foundType: (Int) -> Unit) : Transport {
@@ -190,11 +166,11 @@ class BleTransport(private val c: Context, private val ways: List<Pair<Int, Blue
         if (g.requestMtu(247)) withTimeoutOrNull(3000) { mtuDone.await() }
         if (!g.discoverServices()) throw IOException("Could not read the adapter's services")
         withTimeoutOrNull(10_000) { services.await() } ?: throw IOException("Could not read the adapter's services")
-        val pick = BleSerial.pick(g.services.map { s -> BleSerial.Svc(s.uuid, s.characteristics.map { x ->
-            BleSerial.Ch(x.uuid, x.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0,
+        val pick = BleSerial.pick(g.services.map { s -> BleSerial.Svc(s.uuid.toString(), s.characteristics.map { x ->
+            BleSerial.Ch(x.uuid.toString(), x.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0,
                 x.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) }) })
             ?: throw NotAnElm("This device has no serial port over Bluetooth LE")
-        val svc = g.getService(pick.first); val n = svc.getCharacteristic(pick.second); out = svc.getCharacteristic(pick.third)
+        val svc = g.getService(UUID.fromString(pick.first)); val n = svc.getCharacteristic(UUID.fromString(pick.second)); out = svc.getCharacteristic(UUID.fromString(pick.third))
         g.setCharacteristicNotification(n, true)
         n.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))?.let { x ->
             val v = if (n.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE

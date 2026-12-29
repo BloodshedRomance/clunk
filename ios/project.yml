@@ -1,0 +1,40 @@
+# Makes CLUNK.xcodeproj: brew install xcodegen, then run xcodegen in this folder.
+name: CLUNK
+options: { deploymentTarget: { iOS: "16.0" }, bundleIdPrefix: com.bloodshedromance }
+targets:
+  CLUNK:
+    type: application
+    platform: iOS
+    sources: [App, Assets.xcassets]
+    preBuildScripts:
+      - name: Kotlin
+        basedOnDependencyAnalysis: false
+        script: cd "$SRCROOT/.." && ./gradlew :iosapp:embedAndSignAppleFrameworkForXcode
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bloodshedromance.clunk
+        MARKETING_VERSION: "0.5.2"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        ARCHS: arm64
+        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../iosapp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS: $(inherited) -framework ClunkKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: CLUNK
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: "" }
+        NSBluetoothAlwaysUsageDescription: CLUNK reads your vehicle through a Bluetooth LE adapter.
+        # Keeps a recording going while another app is in front.
+        UIBackgroundModes: [bluetooth-central]
+        # Recordings show up in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

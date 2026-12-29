@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.obdash.core
 import dev.obdash.obd.Link
+import dev.obdash.data.use
 import dev.obdash.render.Colors
 import dev.obdash.render.Renderer
 
