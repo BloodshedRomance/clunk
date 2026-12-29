@@ -45,7 +45,7 @@ Ten color themes (new), on a dark, black or light background. Pick your own two 
 
 ### Trouble codes and your vehicle
 - **Codes:** stored, pending and permanent codes, freeze frames, emissions readiness and misfire counts, where the vehicle reports them.
-- **Vehicles:** optional, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask.
+- **Vehicles:** optional, each with its own dashboards and adapter. Can read the VIN, work out year and maker offline, and look up the rest if you ask. The one in use is named at the top of the dashboards.
 - **Safety recalls** (new, US): looking up a VIN also lists the recalls issued for that model, unless you untick the box. CLUNK cannot see which ones are already repaired, so it can open NHTSA's page to check your own VIN.
 - **Find hidden sensors** (new): tries brand-specific codes while parked and lists the ones that answer, so you can log, identify and share them. Read requests only.
 - **Custom sensors** of your own, and warning sounds (built-in or from the phone) with a volume of their own.

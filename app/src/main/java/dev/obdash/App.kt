@@ -65,6 +65,8 @@ class Core(private val app: Application) {
     val settings = Settings(app)
     val dao = Db.open(app).dao()
     val vehicles = VehicleStore(app)
+    /** The vehicle in use, by [dev.obdash.data.Vehicle.title]. The demo is not anyone's vehicle, so it has none. */
+    fun vehicleTitle() = if (_demo.value) "" else vehicles.get(settings.now.vehicle)?.title.orEmpty()
     /** The dashboards of the vehicle in use. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val pages = settings.flow.map { it.vehicle }.distinctUntilChanged().flatMapLatest { dao.dashboards(it) }

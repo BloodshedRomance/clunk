@@ -128,7 +128,7 @@ class TileScreen(c: CarContext, private var id: Long? = null) : Screen(c), Defau
 
     private fun title(): String {
         val p = pages.getOrNull(index) ?: return "CLUNK"; val link = core.engine.link.value
-        return (if (core.demo.value) "DEMO DATA · " else "") + p.first.name + (if (parts() > 1) " ${part + 1}/${parts()}" else "") +
+        return (if (core.demo.value) "DEMO DATA · " else "") + named(if (link is Link.Connected) core.vehicleTitle() else "", p.first.name) + (if (parts() > 1) " ${part + 1}/${parts()}" else "") +
             if (core.settings.now.adapter == null && !core.demo.value) " · Choose an adapter on the phone" else if (link is Link.Connected) "" else " · " + linkText(link, core.clock())
     }
 

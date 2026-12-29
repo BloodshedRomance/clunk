@@ -57,6 +57,8 @@ object Vin {
     fun withVin(new: String) = if (new == vin) this else copy(vin = new, details = null, model = null, recalls = null, checked = 0, settled = emptySet(), clear = 0)
     /** NHTSA's page shows none open. Recalls listed later still turn up. */
     fun cleared(now: Long) = copy(settled = settled + recalls.orEmpty().map { it.campaign }, clear = now)
+    /** What to call it on screen: its name, or year and maker from its VIN. Empty until one of them is known. */
+    val title get() = name.trim().ifEmpty { if (vin.isEmpty()) "" else Vin.summary(vin).orEmpty() }
     val openRecalls get() = recalls.orEmpty().filter { it.campaign !in settled }
 }
 

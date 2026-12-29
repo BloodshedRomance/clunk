@@ -50,4 +50,13 @@ class VehicleTest {
         assertEquals(2L, core.settings.now.vehicle); runBlocking { core.deleteVehicle(2) }; assertEquals(1L, core.settings.now.vehicle); assertTrue(pages(2).isEmpty()); assertEquals(5, pages(1).size)
         runBlocking { core.deleteVehicle(1) }; assertNotNull("the last one stays", core.vehicles.get(1)); runBlocking { core.release() }
     }
+
+    @Test fun loadedVehicleIsNamedOnTop() {
+        val core = ApplicationProvider.getApplicationContext<App>().core; assertEquals("nothing until one is known", "", core.vehicleTitle())
+        core.vehicles.update(1) { it.copy(vin = "1D7HA18P17S000000") }; assertEquals("from the VIN", "2007 Dodge", core.vehicleTitle())
+        core.vehicles.update(1) { it.copy(name = "Ram 4.7L") }; assertEquals("Ram 4.7L", core.vehicleTitle())
+        runBlocking { core.addVehicle("Van") }; assertEquals("follows a switch", "Van", core.vehicleTitle()); runBlocking { core.switchVehicle(1) }; assertEquals("Ram 4.7L", core.vehicleTitle())
+        core.setDemo(true); wait("demo") { core.demo.value }; assertEquals("the demo is nobody's vehicle", "", core.vehicleTitle()); core.setDemo(false); wait("no demo") { !core.demo.value }
+        assertEquals("Drive", dev.obdash.car.named("", "Drive")); assertEquals("Van · Drive", dev.obdash.car.named("Van", "Drive")); assertEquals("Ram 4.7L", dev.obdash.car.named("Ram 4.7L", "Ram 4.7L"))
+    }
 }
