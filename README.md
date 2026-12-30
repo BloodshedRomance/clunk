@@ -133,7 +133,7 @@ Release builds only accept Google's Android Auto app as the host; its keys are l
 Package ids:
 - `com.bloodshedromance.clunk`: tiles, on Google Play
 - `com.bloodshedromance.clunk.dials`: full dials, on Google Play
-- `dev.obdash`: the APK on GitHub, which is a debug build of the dials version. The name is from before the app had one.
+- `dev.obdash`: the APK on GitHub, which is a debug build of the dials version. It is called "CLUNK GitHub" on the phone. The name is from before the app had one.
 - `dev.obdash.tiles`: a debug build of the tiles version
 
 ## Layout
