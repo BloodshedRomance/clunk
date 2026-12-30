@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The GitHub version. It can sit next to the Google Play one, so the two need different names. -->
+<resources><string name="app_name">CLUNK GitHub</string></resources>

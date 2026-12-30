@@ -30,7 +30,7 @@ android {
     }
     buildTypes {
         // A log server at home usually has no certificate, so the GitHub version may use plain http. The Play version may not.
-        debug { buildConfigField("boolean", "PLAIN_HTTP", "true") }
+        debug { versionNameSuffix = "-github"; buildConfigField("boolean", "PLAIN_HTTP", "true") }
         release { signingConfig = signingConfigs.findByName("release"); buildConfigField("boolean", "PLAIN_HTTP", "false") }
     }
     // Two car screens from the same code: "dials" draws whole dashboards, "tiles" uses Google's grid and is the one for the public.
