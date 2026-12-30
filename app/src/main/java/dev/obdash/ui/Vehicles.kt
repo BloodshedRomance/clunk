@@ -32,6 +32,10 @@ internal fun NameDialog(title: String, start: String, label: String, close: () -
         text = { OutlinedTextField(t, { t = it.take(40) }, singleLine = true, label = { Text(label) }) })
 }
 
+@Composable
+private fun Tick(title: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = set).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Checkbox(on, null); Column(Modifier.padding(start = 10.dp)) { Text(title, color = Ink); Text(about, color = Ink2, fontSize = 13.sp) } }
+
 /** Everything here is optional. The app works the same if nobody ever opens it. */
 @Composable
 fun VehiclesScreen(core: Core, back: () -> Unit) {
@@ -42,18 +46,20 @@ fun VehiclesScreen(core: Core, back: () -> Unit) {
         Text("Optional. Each vehicle keeps its own dashboards, adapter and custom sensors.", color = Ink2, fontSize = 13.sp)
         for (v in list) { val on = v.id == p.vehicle
             Card(Modifier.clickable(enabled = !on) { core.launch { core.switchVehicle(v.id) } }) {
-                Text(v.name.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
+                Text(v.title.ifEmpty { "My vehicle" }, color = if (on) Accent else Ink, fontSize = 16.sp)
+                if (v.temporary) Text("Temporary. Forgotten when you use another vehicle or CLUNK restarts.", color = Warn, fontSize = 13.sp)
                 Text(listOfNotNull(if (on && list.size > 1) "In use now" else if (!on) "Tap to use" else null, v.details).joinToString(" · ").ifEmpty { "No details yet" }, color = Ink2, fontSize = 13.sp)
                 val n = v.openRecalls.size; if (n > 0) Row(Modifier.clickable(enabled = on) { scope.launch { scroll.animateScrollTo(recallsAt) } }.padding(vertical = 8.dp)) {
                     Text("⚠ " + issued(n), color = Warn, modifier = Modifier.weight(1f)); if (on) Text("Check", color = Accent) }
-                Row { TextButton({ renaming = v }) { Text("Rename") }
-                    if (list.size > 1) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
+                FlowRow { if (!v.temporary && list.size > 1) TextButton({ core.settings.start(if (p.start == v.id) 0 else v.id) }) { Text(if (p.start == v.id) "✓ Default" else "Make default") }; if (v.temporary) TextButton({ core.keepVehicle(v.id) }) { Text("Keep it") }; TextButton({ renaming = v }) { Text("Rename") }
+                    if (list.any { it.id != v.id && !it.temporary }) TextButton({ if (sure == v.id) { sure = null; core.launch { core.deleteVehicle(v.id) } } else sure = v.id }) { Text(if (sure == v.id) "Tap again to delete it and its dashboards" else "Delete", color = if (sure == v.id) Color(0xFFEB6263) else Ink2) } }
             } }
         TextButton({ adding = true }) { Text("Add a vehicle") }
+        val r = p.readVin
+        Card { Tick("Read the VIN when connecting", "Loads the profile saved for that vehicle, and asks about new ones. When off, ${if (p.start > 0) "the default profile" else "the last one used"} loads.", r != ReadVin.OFF) { core.settings.readVin(if (it) ReadVin.ANY else ReadVin.OFF) }
+            if (r != ReadVin.OFF) Tick("Only vehicles I saved", "Does not ask about new ones.", r == ReadVin.KNOWN) { core.settings.readVin(if (it) ReadVin.KNOWN else ReadVin.ANY) } }
         list.firstOrNull { it.id == p.vehicle }?.let { v -> key(v.id) { VinCard(core, v) { scope.launch { scroll.animateScrollTo(recallsAt) } }
             Box(Modifier.onGloballyPositioned { recallsAt = it.positionInParent().y.toInt() }) { if (p.recalls || v.recalls != null) RecallCard(core, v, p.recalls) } } }
-        if (list.size > 1) Card(Modifier.clickable { core.settings.byVin(!p.byVin) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Recognize my vehicle by VIN", color = Ink)
-            Text("After connecting, switches to the vehicle with the same saved VIN.", color = Ink2, fontSize = 13.sp) }; Switch(p.byVin, null) } }
     } }
     renaming?.let { v -> NameDialog("Rename vehicle", v.name, "Name", { renaming = null }) { core.vehicles.update(v.id) { o -> o.copy(name = it) } } }
     if (adding) NameDialog("Add a vehicle", "", "Name", { adding = false }) { core.launch { core.addVehicle(it) } }
@@ -86,6 +92,31 @@ private fun RecallCard(core: Core, v: Vehicle, on: Boolean) {
         if (done > 0) TextButton({ all = !all }) { Text(if (all) "Hide the $done settled" else "Show the $done settled") } }
 }
 
+/** Shown over any screen once a VIN was read. Nothing is saved until the person chooses. */
+@Composable
+internal fun VinDialog(core: Core, f: Core.VinFound) {
+    val scope = rememberCoroutineScope(); val v = core.vehicles.get(f.vehicle) ?: return; val no = { core.decline(f) }
+    if (f.saved != null) { val t = f.saved.title.ifEmpty { "My vehicle" }
+        return AlertDialog(no, { TextButton({ core.launch { core.saveVin(f) } }) { Text("Use $t") } }, dismissButton = { TextButton(no) { Text("No") } }, title = { Text("Is this $t?") }, text = { Text("You already saved a profile with this VIN:\n${f.vin}", color = Ink2) }) }
+    var name by remember(f) { mutableStateOf(Vin.summary(f.vin).orEmpty()) }; var start by remember(f) { mutableStateOf(false) }
+    var looked by remember(f) { mutableStateOf<Vehicle?>(null) }; var busy by remember(f) { mutableStateOf(false) }; var note by remember(f) { mutableStateOf<String?>(null) }
+    fun look() { busy = true; note = null; scope.launch { try { val r = withContext(Dispatchers.IO) { VinLookup.read(f.vin, VinLookup.fetch(f.vin)) }
+        if (r == null) note = "NHTSA does not know this VIN." else { looked = r; name = (r.model?.let { VinLookup.short(it) } ?: r.name).take(40) } } catch (e: CancellationException) { throw e } catch (e: Exception) { note = "Lookup failed: ${e.message ?: "no answer"}" } finally { busy = false } } }
+    // A stray tap outside must not throw away what was typed.
+    AlertDialog(no, { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Button({ core.launch { core.saveVin(f, name.trim(), start, looked) } }) { Text("Save profile") }
+        if (f.fresh && v.vin.isEmpty()) TextButton({ core.launch { core.saveVin(f, start = start, looked = looked, mine = true) } }) { Text("This is ${v.title.ifEmpty { "the one in use" }}") }
+        TextButton({ core.launch { core.borrowVehicle(f, name.trim()) } }) { Text("Use without saving") }
+        TextButton(no) { Text("Not this vehicle", color = Ink2) } } },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false), title = { Text("Save this vehicle?") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(looked?.name ?: Vin.summary(f.vin) ?: "Year and maker unknown", color = Ink); Text(f.vin, color = Ink2, fontSize = 13.sp)
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text("Profile name") })
+            if (looked == null) { TextButton(::look, enabled = !busy) { Text("Look up the model") }; Text("Sends the VIN to NHTSA, the US government's free service.", color = Ink2, fontSize = 12.sp) }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); note?.let { Text(it, color = Warn, fontSize = 13.sp) }
+            Row(Modifier.fillMaxWidth().toggleable(start, role = Role.Checkbox) { start = it }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(start, null); Text("Load this profile when CLUNK starts", Modifier.padding(start = 10.dp), color = Ink) }
+        } })
+}
+
 @Composable
 private fun VinCard(core: Core, v: Vehicle, showRecalls: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope()
@@ -98,7 +129,7 @@ private fun VinCard(core: Core, v: Vehicle, showRecalls: () -> Unit) {
         val why = if (text.isEmpty()) null else Vin.problem(text)
         Text(why ?: Vin.summary(text) ?: if (text.isEmpty()) "Older vehicles may not report one." else "Looks valid.", color = if (why != null) Warn else Ink2, fontSize = 13.sp)
         Row {
-            TextButton({ work("Could not read it") { val s = core.engine.readVin(); if (s == null) note = "This vehicle did not report a VIN. You can type it in instead." else { text = s; if (Vin.problem(s) == null) save(s) } } }, enabled = !busy && !demo && link is Link.Connected) { Text("Read VIN") }
+            TextButton({ work("Could not read it") { val s = core.engine.readVin(); if (s == null) note = "This vehicle did not report a VIN. You can type it in instead." else if (Vin.problem(s) != null) text = s else { val f = core.vinFound(s); core.ask(f); if (f == null) { text = s; note = "This is the VIN saved for this vehicle." } } } }, enabled = !busy && !demo && link is Link.Connected) { Text("Read VIN") }
             if (text != v.vin) TextButton({ save(text) }, enabled = why == null) { Text(if (text.isEmpty()) "Forget it" else "Save") }
         }
         if (demo) Text("Not available in demo mode.", color = Ink2, fontSize = 13.sp) else if (link !is Link.Connected) Text("Connect to the vehicle to read it.", color = Ink2, fontSize = 13.sp)

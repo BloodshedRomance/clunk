@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Root(place: androidx.compose.runtime.MutableState<String>, scroll: androidx.compose.foundation.ScrollState) {
         val prefs by core.settings.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle()
         var at by place
+        core.asking.collectAsStateWithLifecycle().value?.let { VinDialog(core, it) }
         val screen = if (at == "dash" && prefs.adapter == null && !demo) "setup" else at
         LaunchedEffect(prefs.keepScreenOn, screen) {
             if (prefs.keepScreenOn && screen == "dash") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

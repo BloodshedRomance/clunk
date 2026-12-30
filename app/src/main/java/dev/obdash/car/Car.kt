@@ -113,7 +113,7 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
         c.drawColor(Colors.PAGE); val page = pages.getOrNull(index)
         val link = core.engine.link.value; val on = link is Link.Connected
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15 * dp; color = if (on && !core.demo.value) Colors.INK2 else Colors.WARN }
-        val status = (if (core.demo.value) "DEMO DATA · " else "") + (page?.first?.name ?: "No dashboards") + " · " + (if (core.settings.now.adapter == null && !core.demo.value) "Choose an adapter on the phone" else linkText(link, core.clock()))
+        val status = (if (core.demo.value) "DEMO DATA · " else "") + named(if (on) core.vehicleTitle() else "", page?.first?.name ?: "No dashboards") + " · " + (if (core.settings.now.adapter == null && !core.demo.value) "Choose an adapter on the phone" else linkText(link, core.clock()))
         val pen = Renderer(dp); val x = pen.wordmark(c, r.left + 8 * dp, r.top + 18 * dp, 17 * dp)
         c.drawText(android.text.TextUtils.ellipsize(status, android.text.TextPaint(p), r.right - 28 * dp - x - 10 * dp, android.text.TextUtils.TruncateAt.END).toString(), x + 10 * dp, r.top + 18 * dp, p)
         if (core.recorder.current.value != null) { p.color = Color.RED; c.drawCircle(r.right - 16 * dp, r.top + 13 * dp, 6 * dp, p) }
@@ -124,6 +124,9 @@ class DashScreen(c: CarContext) : Screen(c), SurfaceCallback, DefaultLifecycleOb
         dev.obdash.render.drawPage(c, g, page.second, wide, pen, f, 2 * dp)
     }
 }
+
+/** The vehicle and the page, without saying the same thing twice. */
+internal fun named(vehicle: String, page: String) = if (vehicle.isEmpty() || vehicle == page) page else "$vehicle · $page"
 
 /**
  * Where to draw on a surface of [w] by [h]. The surface keeps its size in split screen; the [area] the car reports is the part

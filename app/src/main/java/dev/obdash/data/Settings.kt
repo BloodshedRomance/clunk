@@ -19,7 +19,7 @@ data class Prefs(
     val warnSound: String = "BEEPS", val warnVolume: Int = 50,
     /** Learned per adapter: the most sensors it takes in one request. */
     val batchCap: Int = 6,
-    val vehicle: Long = 1, val byVin: Boolean = false, val recalls: Boolean = true,
+    val vehicle: Long = 1, val readVin: ReadVin = ReadVin.OFF, /** The vehicle to start with; 0 for the last one used. */ val start: Long = 0, val recalls: Boolean = true,
     /** Units changed from their defaults, by [dev.obdash.obd.Units.Choice.key]. */
     val units: Map<String, String> = emptyMap(),
 )
@@ -28,6 +28,9 @@ private val LEARNED = listOf("speed", "batchCap", "tune", "stats")
 private val ADAPTER = listOf("addr", "name", "radio", "addrType")
 /** Settings that belong to one vehicle. The one in use has them under these names, the others under "v2.addr" and so on. */
 private val PER_VEHICLE = ADAPTER + LEARNED + listOf("protocol", "dash", "logged", "custom", "fit", "search", "kind", "offered")
+
+/** Whether to read the VIN after connecting. KNOWN only loads saved vehicles, ANY also asks about new ones. "byVin", up to 0.5.3, was KNOWN. */
+enum class ReadVin { OFF, KNOWN, ANY }
 
 /** Small settings. Demo mode is deliberately not here: it is never remembered. */
 class Settings(c: Context) {
@@ -44,7 +47,7 @@ class Settings(c: Context) {
         p.getString("uploadUrl", null) ?: "", p.getBoolean("uploadWifi", true), p.getString("uploadNote", null) ?: "",
         dev.obdash.obd.PollSpeed.entries.firstOrNull { it.name == p.getString("speed", null) } ?: dev.obdash.obd.PollSpeed.AUTO,
         p.getString("warnSound", null) ?: "BEEPS", p.getInt("warnVolume", 50), p.getInt("batchCap", 6),
-        p.getLong("vehicle", 1), p.getBoolean("byVin", false), p.getBoolean("recalls", true),
+        p.getLong("vehicle", 1), p.getString("readVin", null)?.let { n -> ReadVin.entries.firstOrNull { it.name == n } } ?: if (p.getBoolean("byVin", false)) ReadVin.KNOWN else ReadVin.OFF, p.getLong("start", 0), p.getBoolean("recalls", true),
         runCatching { json.decodeFromString<Map<String, String>>(p.getString("units", null) ?: "{}") }.getOrDefault(emptyMap()).also { dev.obdash.obd.Units.chosen = it },
     )
     private fun put(f: android.content.SharedPreferences.Editor.() -> Unit) { p.edit { f() }; _f.value = read() }
@@ -65,7 +68,8 @@ class Settings(c: Context) {
     fun warnSound(s: String) = put { putString("warnSound", s) }
     /** Sensors checked on the graphs page, in the order they were checked. */
     var graphed: List<String> get() = p.getString("graphed", null)?.split(' ')?.filter { it.isNotEmpty() } ?: listOf("010C", "010D", "0111", "0104"); set(l) = p.edit { putString("graphed", l.distinct().joinToString(" ")) }
-    fun byVin(b: Boolean) = put { putBoolean("byVin", b) }
+    fun readVin(r: ReadVin) = put { putString("readVin", r.name) }
+    fun start(id: Long) = put { putLong("start", id) }
     fun recalls(b: Boolean) = put { putBoolean("recalls", b) }
     /** True until the starting page of a new vehicle has been matched to what that vehicle reports. */
     var fit get() = p.getBoolean("fit", false); set(b) = p.edit { putBoolean("fit", b) }

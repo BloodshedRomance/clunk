@@ -133,9 +133,12 @@ private val Wordmark = androidx.compose.ui.text.TextStyle(fontFamily = androidx.
 private fun StatusBar(core: Core, name: String, go: (String) -> Unit, rename: () -> Unit, addPage: () -> Unit) {
     val link by core.engine.link.collectAsStateWithLifecycle(); val rec by core.recorder.current.collectAsStateWithLifecycle()
     val now by ticker(core, 1000); var menu by remember { mutableStateOf(false) }; val l = link
+    val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val prefs by core.settings.flow.collectAsStateWithLifecycle(); val vehicle = remember(vs, demo, prefs.vehicle) { core.vehicleTitle() }
+    // Upright it has a line of its own. Sideways there is no height to spare, but room beside the page's name.
+    val land = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE; val car = if (land) vehicle else ""
+    if (!land && vehicle.isNotEmpty()) Text(vehicle, Modifier.fillMaxWidth().clickable { go("vehicles") }.padding(start = 12.dp, end = 12.dp, top = 4.dp), color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val car = if (vs.size > 1) core.vehicles.get(core.settings.now.vehicle)?.name.orEmpty() else ""
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("CLUNK", color = Color(Colors.LOGO), fontSize = 17.sp, maxLines = 1, softWrap = false, style = Wordmark); Spacer(Modifier.width(10.dp))
                 Text(if (car.isEmpty() || car == name) name else "$car · $name", color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }

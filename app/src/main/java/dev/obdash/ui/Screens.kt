@@ -30,6 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -195,23 +200,34 @@ private fun ThemeCard(core: Core, p: dev.obdash.data.Prefs) = Card { val looks =
 fun SettingsScreen(core: Core, back: () -> Unit, scroll: ScrollState = rememberScrollState(), go: (String) -> Unit) {
     val p by core.settings.flow.collectAsStateWithLifecycle(); val demo by core.demo.collectAsStateWithLifecycle(); val info by core.engine.info.collectAsStateWithLifecycle()
     @Composable fun toggle(t: String, d: String, on: Boolean, set: (Boolean) -> Unit) = Card(Modifier.clickable { set(!on) }) { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t, color = Ink); Text(d, color = Ink2, fontSize = 13.sp) }; Switch(on, null) } }
-    Titled("Settings", back) { Column(Modifier.verticalScroll(scroll)) {
+    val names = listOf("Vehicle", "Recording", "Display", "Alerts", "About"); val tops = remember { mutableStateMapOf<Int, Int>() }; val scope = rememberCoroutineScope(); var picked by remember { mutableIntStateOf(4) }
+    @Composable fun section(i: Int) = Text(names[i], color = Accent, fontSize = 15.sp, modifier = Modifier.semantics { heading() }.onGloballyPositioned { tops[i] = it.positionInParent().y.toInt() }.padding(start = 4.dp, top = 16.dp, bottom = 4.dp))
+    Titled("Settings", back) {
+        // The last sections can share the end of the page; there the one tapped counts.
+        val at by remember { derivedStateOf { if (scroll.maxValue in 1..scroll.value) picked else names.indices.lastOrNull { (tops[it] ?: 0) <= scroll.value + 8 } ?: 0 } }
+        Row(Modifier.horizontalScroll(rememberScrollState())) { names.forEachIndexed { i, n -> TextButton({ picked = i; scope.launch { scroll.animateScrollTo(tops[i] ?: 0) } }) { Text(n, color = if (i == at) Accent else Ink2) } } }
+        Column(Modifier.verticalScroll(scroll)) {
+        section(0)
         Card(Modifier.clickable { go("setup") }) { Text("Adapter", color = Ink); Text(p.adapter?.let { "${it.name}, ${it.radio.label}" + (info?.let { i -> "\n${i.id}, ${i.protocolName}" } ?: "") } ?: "None chosen", color = Ink2, fontSize = 13.sp) }
         val vs by core.vehicles.flow.collectAsStateWithLifecycle(); val cur = vs.firstOrNull { it.id == p.vehicle }
         Card(Modifier.clickable { go("vehicles") }) { Text("Vehicles", color = Ink); Text(cur?.name.orEmpty().ifEmpty { "Optional. Name yours, read its VIN, or add another." } + if (vs.size > 1) ", ${vs.size} in total" else "", color = Ink2, fontSize = 13.sp)
             vs.filter { it.openRecalls.isNotEmpty() }.forEach { v -> Text("${v.openRecalls.size} recall${if (v.openRecalls.size == 1) "" else "s"} issued for the model. Check yours" + (if (vs.size > 1) " for ${v.name.ifEmpty { "My vehicle" }}" else ""), color = Warn, fontSize = 13.sp) } }
         AdapterHealthCard(core)
         SpeedCard(core)
+        section(1)
         DataLogCard(core)
         toggle("Record trips automatically", "Starts when the engine runs and stops a minute after it is off. The app has to be opened once per drive, on the phone or on Android Auto.", p.autoLog, core.settings::autoLog)
-        toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
-        SoundCard(core)
         GpsCard(core); UploadCard(core)
+        section(2)
+        toggle("Keep the screen on", "While a dashboard is showing", p.keepScreenOn, core.settings::keepScreenOn)
         UnitsCard(core)
         ThemeCard(core, p)
         Card { Text("Gauge style", color = Ink); Row { dev.obdash.render.GaugeStyle.entries.forEach { g -> TextButton({ core.settings.gauges(g.name) }) { Text(g.label, color = if (p.gauges == g.name) Accent else Ink2) } } } }
+        section(3)
+        SoundCard(core)
+        section(4)
         toggle("Demo mode", "Simulated truck. Turns itself off when the app closes.", demo, core::setDemo)
         AboutCard { go("licenses") }
-        Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        Text("Only reads from the vehicle, except when you clear codes yourself. Goes online only to upload logs to an address you enter, or to look up a VIN or recalls when you tap that.", color = Ink2, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     } }
 }
