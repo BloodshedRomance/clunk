@@ -20,6 +20,7 @@ import dev.obdash.data.DataLog
 import dev.obdash.data.DownloadsSink
 import dev.obdash.data.RunRow
 import dev.obdash.data.Upload
+import dev.obdash.data.ReadVin
 import dev.obdash.data.Vehicle
 import dev.obdash.data.Vin
 import dev.obdash.data.VehicleStore
@@ -102,7 +103,7 @@ class Core(private val app: Application) {
         return l.filter { it.temporary }.map { t -> if (settings.now.vehicle == t.id) settings.useVehicle(l.firstOrNull { it.id == t.back && !it.temporary }?.id ?: stay.id)
             vehicles.remove(t.id); settings.dropVehicle(t.id); t.id } }
     init {
-        val gone = dropTemporary()
+        val gone = dropTemporary(); vehicles.get(settings.now.start)?.let { settings.useVehicle(it.id) }
         engine.batchCap = settings.now.batchCap; engine.onBatchCap = { if (!_demo.value) settings.batchCap(it) }
         engine.speed = settings.now.speed; engine.onSlower = { if (!_demo.value) settings.speed(it) }
         loadSearch(); dev.obdash.render.GaugeStyle.now = dev.obdash.render.GaugeStyle.named(settings.now.gauges)
@@ -157,12 +158,18 @@ class Core(private val app: Application) {
             for (d in dao.dashboardsNow(v)) { val had = d.parsed()
                 val w = if (had == old) Presets.fit(had, i.supported, catalog(), true) else Presets.starters.firstOrNull { Presets.page(it, null, Sensors.catalog()) == had }?.let { Presets.page(it, i.supported, catalog()) } ?: continue
                 if (w.isNotEmpty() && w != had) dao.save(Dashboard.of(d.name, d.position, w, d.id, v)) } }
-        val switch = settings.now.byVin && vehicles.flow.value.size > 1; val offer = !_demo.value && !settings.offered
+        val mode = settings.now.readVin; val switch = mode == ReadVin.ANY || mode == ReadVin.KNOWN && vehicles.flow.value.size > 1; val offer = !_demo.value && !settings.offered
         if (switch || offer) scope.launch {
             val vin = if (!switch && settings.kind != null) null else try { engine.readVin() } catch (e: java.io.IOException) { return@launch }
-            if (offer && settings.now.vehicle == v) { if (settings.kind == null) settings.kind = Vin.kind(vin); if (!(switch && vehicles.flow.value.any { it.vin == vin && it.id != v })) _offer.value = Offer(v, Vin.about(settings.kind!!), known().size) }
+            val cur = vehicles.get(v) ?: return@launch; val other = vin != null && cur.vin != vin && (cur.vin.isNotEmpty() || vehicles.flow.value.any { it.vin == vin })
+            if (offer && settings.now.vehicle == v && !(switch && other)) { if (settings.kind == null) settings.kind = Vin.kind(vin); _offer.value = Offer(v, Vin.about(settings.kind!!), known().size) }
             if (!switch || vin == null) return@launch
-            vehicles.flow.value.firstOrNull { it.vin == vin }?.let { if (!editing && settings.now.vehicle == v && it.id != v) switchVehicle(it.id) }
+            if (editing || settings.now.vehicle != v || cur.vin == vin) return@launch
+            val known = vehicles.flow.value.firstOrNull { it.vin == vin }
+            if (known != null) switchVehicle(known.id)
+            else if (mode == ReadVin.ANY) { if (Vin.problem(vin) == null && vin !in declined) ask(vinFound(vin)) }
+            // An unknown vehicle must not run under another one's name if there is a default to fall back to.
+            else if (cur.vin.isNotEmpty()) vehicles.get(settings.now.start)?.let { switchVehicle(it.id) }
         }
     }
 
@@ -199,22 +206,32 @@ class Core(private val app: Application) {
     suspend fun switchVehicle(id: Long): Unit = moving.withLock {
         if (id == settings.now.vehicle || vehicles.get(id) == null) return
         val left = vehicles.get(settings.now.vehicle)?.takeIf { it.temporary }
-        recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle(); _offer.value = null; loadSearch()
+        recorder.stop(false); disconnect(); _demo.value = false; settings.useVehicle(id); engine.forgetVehicle(); _offer.value = null; _asking.value = null; loadSearch()
         if (dao.dashboardsNow(id).isEmpty()) { settings.fit = true; startingPage(id) }
         left?.let { vehicles.remove(it.id); dao.deleteDashboards(it.id); settings.dropVehicle(it.id) }
         if (settings.now.adapter != null) { connect(); ensureRunning() }
     }
-    /** What to ask after [vin] was read while [vehicle] was in use. [saved] is another vehicle that already has this VIN; [fresh] means saving adds a vehicle, because this one has another VIN. */
+    /** What to ask after [vin] was read while [vehicle] was in use. [saved] is another vehicle that already has this VIN; [fresh] means saving adds a vehicle, because this one was named or read before. */
     data class VinFound(val vin: String, val vehicle: Long, val saved: Vehicle?, val fresh: Boolean)
     /** Null if the vehicle in use already has this VIN. */
     fun vinFound(vin: String): VinFound? { val v = vehicles.get(settings.now.vehicle) ?: return null
-        return if (v.vin == vin) null else VinFound(vin, v.id, vehicles.flow.value.firstOrNull { it.vin == vin }, v.vin.isNotEmpty()) }
-    /** The person confirmed the vehicle and wants to keep it. */
-    suspend fun saveVin(f: VinFound) { if (settings.now.vehicle != f.vehicle) return
-        if (f.saved != null) switchVehicle(f.saved.id) else if (f.fresh) addVehicle(Vin.summary(f.vin).orEmpty(), f.vin) else vehicles.update(f.vehicle) { it.withVin(f.vin) } }
+        return if (v.vin == vin) null else VinFound(vin, v.id, vehicles.flow.value.firstOrNull { it.vin == vin }, !v.blank) }
+    private val _asking = MutableStateFlow<VinFound?>(null)
+    /** A VIN that was read and waits for the person to say whose it is. */
+    val asking: StateFlow<VinFound?> = _asking
+    private val declined = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    fun ask(f: VinFound?) { _asking.value = f }
+    /** Not asked about again on its own until the app restarts. */
+    fun decline(f: VinFound) { declined += f.vin; _asking.value = null }
+    /** The person confirmed the vehicle and wants to keep it. [mine] puts the VIN on the vehicle in use, which keeps its name. [looked] is what NHTSA said, if asked. */
+    suspend fun saveVin(f: VinFound, name: String = Vin.summary(f.vin).orEmpty(), start: Boolean = false, looked: Vehicle? = null, mine: Boolean = false) { _asking.value = null; if (settings.now.vehicle != f.vehicle) return
+        if (f.saved != null) return switchVehicle(f.saved.id)
+        if (f.fresh && !mine) addVehicle(name, f.vin)
+        val id = settings.now.vehicle; vehicles.update(id) { val v = it.withVin(f.vin); v.copy(name = if (mine) v.name else name, details = looked?.let { l -> listOfNotNull(l.name, l.details).joinToString(", ") }, model = looked?.model) }
+        if (start) settings.start(id) }
     /** The person confirmed the vehicle but does not want to keep it. */
-    suspend fun borrowVehicle(f: VinFound) { if (settings.now.vehicle != f.vehicle) return
-        addVehicle(Vin.summary(f.vin).orEmpty(), f.vin, vehicles.get(f.vehicle)?.back ?: f.vehicle) }
+    suspend fun borrowVehicle(f: VinFound, name: String = Vin.summary(f.vin).orEmpty()) { _asking.value = null; if (settings.now.vehicle != f.vehicle) return
+        addVehicle(name, f.vin, vehicles.get(f.vehicle)?.back ?: f.vehicle) }
     /** Turns the temporary vehicle into a saved one, with everything changed on it since. */
     fun keepVehicle(id: Long) = vehicles.update(id) { it.copy(back = null) }
     suspend fun addVehicle(name: String, vin: String = "", back: Long? = null) { val id = vehicles.add(name, vin = vin, back = back); startingPage(id); settings.newVehicle(id); switchVehicle(id) }
@@ -225,7 +242,7 @@ class Core(private val app: Application) {
     suspend fun deleteVehicle(id: Long) {
         val l = vehicles.flow.value; val other = l.firstOrNull { it.id != id && !it.temporary && it.id == vehicles.get(id)?.back } ?: l.firstOrNull { it.id != id && !it.temporary } ?: return
         if (id == settings.now.vehicle) switchVehicle(other.id)
-        vehicles.remove(id); dao.deleteDashboards(id); settings.dropVehicle(id)
+        vehicles.remove(id); dao.deleteDashboards(id); settings.dropVehicle(id); if (settings.now.start == id) settings.start(0)
     }
     /** Adds a ready-made page at the end. */
     suspend fun addDashboard(p: Presets.Page) {

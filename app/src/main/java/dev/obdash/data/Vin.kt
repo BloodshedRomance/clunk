@@ -55,6 +55,8 @@ object Vin {
     /** When the person saw no open recalls for this VIN on NHTSA's page, in ms. */ val clear: Long = 0,
     /** Set on a temporary vehicle: the one to go back to. It is forgotten once another is used or the app restarts. */ val back: Long? = null) {
     val temporary get() = back != null
+    /** Nobody has said anything about it yet. */
+    val blank get() = vin.isEmpty() && name.isBlank() && !temporary
     /** The same entry for another VIN: what was looked up for the old one no longer counts. */
     fun withVin(new: String) = if (new == vin) this else copy(vin = new, details = null, model = null, recalls = null, checked = 0, settled = emptySet(), clear = 0)
     /** NHTSA's page shows none open. Recalls listed later still turn up. */
@@ -91,6 +93,8 @@ object VinLookup {
         } finally { c.disconnect() }
     }
 
+    /** "Ford Maverick", the usual thing to call it. */
+    fun short(m: Model) = "${if (m.make.length <= 3) m.make else m.make.lowercase().replaceFirstChar { it.uppercase() }} ${m.names.first()}"
     /** Null if the service does not know the vehicle. */
     fun read(vin: String, body: String): Vehicle? {
         val r = json.parseToJsonElement(body).jsonObject["Results"]?.jsonArray?.firstOrNull()?.jsonObject ?: return null

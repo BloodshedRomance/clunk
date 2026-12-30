@@ -40,13 +40,13 @@ class VehicleTest {
         wait("connected") { core.engine.link.value is Link.Connected }; wait("fitted") { !core.settings.fit && pages(1)[0].parsed().none { "010D" in it.sensors } }
         wait("all fitted") { pages(1).last().parsed().none { "0111" in it.sensors } }; val keys = pages(1).flatMap { it.parsed() }.flatMap { it.sensors }; assertTrue("vehicle's own sensors", "0146" in keys); assertTrue("$keys", keys.all { core.catalog().getValue(it).availableOn(core.engine.info.value!!.supported, core.catalog()) })
 
-        core.vehicles.update(1) { it.copy(vin = "1M8GDM9AXKP042788") }; core.settings.byVin(true)
+        core.vehicles.update(1) { it.copy(vin = "1M8GDM9AXKP042788") }; core.settings.readVin(dev.obdash.data.ReadVin.KNOWN)
         runBlocking { core.addVehicle("Van") }; assertEquals("the adapter comes along", "AA", core.settings.now.adapter?.address)
         // It connects, finds the first vehicle's VIN, and goes back to it on its own.
         wait("recognized") { core.settings.now.vehicle == 1L && core.engine.link.value is Link.Connected }
         assertFalse("not in a saved scan", runBlocking { core.scan().second }.contains("1M8GDM9AXKP042788"))
 
-        core.settings.byVin(false); runBlocking { core.switchVehicle(2) }; wait("van") { core.engine.link.value is Link.Connected }
+        core.settings.readVin(dev.obdash.data.ReadVin.OFF); runBlocking { core.switchVehicle(2) }; wait("van") { core.engine.link.value is Link.Connected }
         assertEquals(2L, core.settings.now.vehicle); runBlocking { core.deleteVehicle(2) }; assertEquals(1L, core.settings.now.vehicle); assertTrue(pages(2).isEmpty()); assertEquals(5, pages(1).size)
         runBlocking { core.deleteVehicle(1) }; assertNotNull("the last one stays", core.vehicles.get(1)); runBlocking { core.release() }
     }
@@ -81,5 +81,33 @@ class VehicleTest {
         // Restarting the app forgets a temporary one and goes back.
         runBlocking { core.borrowVehicle(core.vinFound(other)!!) }; val r = core.settings.now.vehicle; runBlocking { core.deleteVehicle(1) }; assertNotNull("the only saved one stays", core.vehicles.get(1))
         val again = Core(ApplicationProvider.getApplicationContext()); assertEquals(1L, again.settings.now.vehicle); assertNull(again.vehicles.get(r)); assertEquals(mine, again.vehicles.get(1)!!.vin); wait("pages gone") { pages(r).isEmpty() }; assertEquals(5, pages(1).size)
+    }
+
+    @Test fun profilesLoadByVinOrByDefault() {
+        val core = ApplicationProvider.getApplicationContext<App>().core; val mine = "1M8GDM9AXKP042788"; val other = "1D7HA18P17S000000".let { v -> "0123456789X".map { v.take(8) + it + v.drop(9) }.first { dev.obdash.data.Vin.problem(it) == null } }
+        assertEquals("off unless chosen", dev.obdash.data.ReadVin.OFF, core.settings.now.readVin)
+        val sim = SimAdapter(core.clock, 1).apply { vin = mine }; core.stand = sim; core.settings.adapter(SavedAdapter("AA", "Sim", Radio.CLASSIC)); core.settings.offered = true; core.settings.kind = ""
+        fun plug(v: String) { runBlocking { core.release() }; sim.vin = v; core.useAdapter(); wait("connected") { core.engine.link.value is Link.Connected } }
+        plug(mine); Thread.sleep(300); assertNull("off never asks", core.asking.value)
+
+        // New vehicles are asked about, and the blank first one takes the name.
+        core.settings.readVin(dev.obdash.data.ReadVin.ANY); plug(mine); wait("asked") { core.asking.value?.vin == mine }
+        runBlocking { core.saveVin(core.asking.value!!, "Ford Maverick", start = true) }; assertNull(core.asking.value); assertEquals("Ford Maverick", core.vehicleTitle()); assertEquals(1, core.vehicles.flow.value.size); assertEquals(1L, core.settings.now.start)
+        plug(other); wait("asked about the other") { core.asking.value?.vin == other }; runBlocking { core.saveVin(core.asking.value!!, "Ram") }; val ram = core.settings.now.vehicle; assertNotEquals(1L, ram); assertEquals("Ram", core.vehicleTitle()); assertEquals("default stays", 1L, core.settings.now.start)
+        plug(mine); wait("known one loads by itself") { core.settings.now.vehicle == 1L }; assertNull(core.asking.value)
+
+        // Known only: an unknown vehicle falls back to the default and is not asked about.
+        core.settings.readVin(dev.obdash.data.ReadVin.KNOWN); runBlocking { core.switchVehicle(ram) }; wait("back to mine") { core.settings.now.vehicle == 1L }
+        core.settings.readVin(dev.obdash.data.ReadVin.OFF); runBlocking { core.switchVehicle(ram) }; core.settings.readVin(dev.obdash.data.ReadVin.KNOWN)
+        plug("11111111111111111"); wait("default") { core.settings.now.vehicle == 1L }; assertNull(core.asking.value); runBlocking { core.release() }
+
+        // The default is what the app starts with, until that vehicle is deleted.
+        core.settings.readVin(dev.obdash.data.ReadVin.OFF); runBlocking { core.switchVehicle(ram) }; assertEquals(1L, Core(ApplicationProvider.getApplicationContext()).settings.now.vehicle)
+        runBlocking { core.release(); core.deleteVehicle(1) }; assertEquals(0L, core.settings.now.start)
+    }
+    @Test fun aNamedVehicleCanTakeTheVin() {
+        val core = ApplicationProvider.getApplicationContext<App>().core; core.vehicles.update(1) { it.copy(name = "My Ram") }; val f = core.vinFound("1M8GDM9AXKP042788")!!; assertTrue(f.fresh)
+        runBlocking { core.saveVin(f, "Bus", mine = true) }; assertEquals("My Ram", core.vehicleTitle()); assertEquals(f.vin, core.vehicles.get(1)!!.vin); assertEquals(1, core.vehicles.flow.value.size)
+        assertEquals("Ford Maverick", dev.obdash.data.VinLookup.short(dev.obdash.data.Model("FORD", listOf("Maverick"), "2022")))
     }
 }
