@@ -11,7 +11,7 @@ CLUNK turns an Android phone or tablet and a cheap ELM327 Bluetooth adapter into
 
 **[Download the latest version](https://github.com/BloodshedRomance/clunk/releases/latest)** for Android 12 or newer, or read [how to install it](#install-the-obd2-app). No adapter yet? Choose "Try it with demo data" when it opens.
 
-**Coming to Google Play:** [help test it](#join-the-google-play-test). Joining takes a minute and helps get CLUNK published.
+**Google Play test now open:** [help test it](#join-the-google-play-test). Joining takes a minute and helps get CLUNK published.
 
 **Status: beta.** Tested live on the road in a 2007 Ram 1500 4.7L, with a Pixel 9 and cheap ELM327 adapters. Features marked "new" have not been on the road yet, and only one other vehicle has been tried (a Ford Maverick hybrid, on one short drive), so expect some rough edges. If you try one, [tell us how it went](https://github.com/BloodshedRomance/clunk/issues): the year, make, model and adapter help. Please leave out your VIN. Built with [Claude Code](https://claude.com/claude-code).
 
@@ -85,10 +85,10 @@ Steps:
 Newer versions install over older ones and keep your data. The APK is a debug build.
 
 ## Join the Google Play test
-**Status: waiting for Google's review.** You can join the group now. The install link in step 2 shows "App not available" until Google approves the test.
+**Status: open.** Google has approved the test, so you can join and install CLUNK from the Play Store now. If step 2 shows "App not available", check that you joined the group with the same Google account.
 
 1. [Join the CLUNK Testers group](https://groups.google.com/g/clunk-testers) with the Google account you use for the Play Store on your phone. Other members cannot see your address.
-2. Once the test is approved, open the [test page](https://play.google.com/apps/testing/com.bloodshedromance.clunk) with the same account, tap **Become a tester**, then follow the link to install CLUNK from the Play Store.
+2. Open the [test page](https://play.google.com/apps/testing/com.bloodshedromance.clunk) with the same account, tap **Become a tester**, then follow the link to install CLUNK from the Play Store.
 3. Please stay in the test for at least 14 days. Google wants 12 testers for 14 days in a row before CLUNK can apply for a public release.
 
 You need Android 12 or newer. An adapter is optional, since the demo data works without one. Tell us about problems under [Issues](https://github.com/BloodshedRomance/clunk/issues).
